@@ -25,10 +25,13 @@ export default function HomePage() {
             <Image
               src="/figma/logo-filled.png"
               alt="Abroadster"
-              width={950}
-              height={263}
+              width={1024}
+              height={283}
               className={styles.filledLogo}
               priority
+              // Keep the postcard wordmark crisp — skip lossy AVIF/WebP recompress.
+              unoptimized
+              sizes="(max-width: 1280px) 100vw, 1280px"
             />
           </div>
           <h1 className={`type-bold ${styles.tagline}`}>

@@ -41,8 +41,10 @@
 .filledLogo {
   width: 100%;
   height: auto;
-  aspect-ratio: 950 / 263;
+  aspect-ratio: 1024 / 283;
   object-fit: contain;
+  /* Prefer sharp scaling for the illustrated wordmark */
+  image-rendering: -webkit-optimize-contrast;
   filter: drop-shadow(4px 6px 0 rgba(23, 88, 100, 0.18));
 }
 
