@@ -36,11 +36,13 @@
 
 html {
   scroll-behavior: smooth;
+  overflow-x: clip;
 }
 
 html,
 body {
   font-family: var(--font-site);
+  max-width: 100%;
 }
 
 body {
@@ -51,6 +53,18 @@ body {
   line-height: 1.5;
   background: var(--paper);
   -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+
+@media (max-width: 700px) {
+  :root {
+    --badge-h: 54px;
+    --nav-badge-h: 40px;
+    --nav-logo-h: 56px;
+    --text-body: 1.05rem;
+    --text-lead: 1.12rem;
+    --text-title: 1.55rem;
+  }
 }
 
 a {
@@ -117,6 +131,8 @@ textarea {
 .page {
   position: relative;
   min-height: 100vh;
+  max-width: 100%;
+  overflow-x: clip;
   background:
     radial-gradient(1100px 480px at 8% -8%, rgba(23, 88, 100, 0.07), transparent 58%),
     radial-gradient(900px 420px at 100% 0%, rgba(243, 221, 197, 0.85), transparent 55%),
@@ -126,6 +142,17 @@ textarea {
 .wrap {
   width: min(var(--max), calc(100% - 2rem));
   margin: 0 auto;
+}
+
+@media (max-width: 700px) {
+  .wrap {
+    width: min(var(--max), calc(100% - 1.5rem));
+  }
+
+  .store-badge img {
+    height: var(--badge-h) !important;
+    max-width: min(220px, 70vw);
+  }
 }
 
 .type {

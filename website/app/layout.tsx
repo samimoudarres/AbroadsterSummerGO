@@ -1,10 +1,16 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { Courier_Prime, Plus_Jakarta_Sans } from 'next/font/google';
 import { headers } from 'next/headers';
 import { Analytics } from '@vercel/analytics/next';
 import { SiteShell } from '@/components/SiteShell';
 import { SITE } from '@/lib/site';
 import './globals.css';
+
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
+};
 
 const courier = Courier_Prime({
   weight: ['400', '700'],
