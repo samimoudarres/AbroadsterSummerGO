@@ -1,15 +1,23 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import type { Metadata } from 'next';
+import { Kaushan_Script } from 'next/font/google';
 import { Phone } from '@/components/Phone';
 import { Reveal } from '@/components/Reveal';
 import { FEATURES, SITE } from '@/lib/site';
 import styles from './home-v2.module.css';
 
+const brush = Kaushan_Script({
+  weight: '400',
+  subsets: ['latin'],
+  display: 'swap',
+  variable: '--font-brush',
+});
+
 export const metadata: Metadata = {
   title: 'New home preview',
   description:
-    'Preview of a smoother Abroadster landing page — postcard branding with a clearer, more modern layout.',
+    'Preview of a smoother Abroadster landing page with postcard branding and a clearer, more modern layout.',
   robots: { index: false, follow: false },
 };
 
@@ -38,7 +46,7 @@ export default function HomeV2PreviewPage() {
   const chips = [...DESTINATIONS, ...DESTINATIONS];
 
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} ${brush.variable}`}>
       <p className={styles.previewNote}>
         Preview · Main landing redesign (current Home stays live until switch)
       </p>
@@ -64,13 +72,16 @@ export default function HomeV2PreviewPage() {
               className={styles.logo}
               priority
               unoptimized
-              sizes="(max-width: 960px) 90vw, 560px"
+              sizes="(max-width: 960px) 90vw, 520px"
             />
             <h1 className={styles.headline}>
-              See where everyone’s traveling and join the adventure
+              <span className={styles.joinWord}>JOIN</span>
+              <span className={styles.headlineRest}>
+                your friends&apos; next adventure
+              </span>
             </h1>
             <p className={styles.lede}>
-              The social map for students abroad — classmates nearby, weekend
+              The social map for students abroad. Classmates nearby, weekend
               trips, school chats, and photos worth keeping.
             </p>
             <div className={styles.ctaRow}>
@@ -100,11 +111,11 @@ export default function HomeV2PreviewPage() {
             <Image
               src="/figma/phone-map-hero.png"
               alt="Abroadster map showing friends and programs in Paris"
-              width={680}
-              height={510}
+              width={476}
+              height={674}
               className={styles.heroPhone}
               priority
-              sizes="(max-width: 960px) 90vw, 620px"
+              sizes="(max-width: 960px) 78vw, 420px"
             />
           </div>
         </div>
@@ -125,10 +136,13 @@ export default function HomeV2PreviewPage() {
         <div className={styles.aboutGrid}>
           <Reveal>
             <p className={styles.sectionKicker}>About</p>
-            <h2 className={styles.sectionTitle}>Your semester, in one place</h2>
+            <h2 className={styles.sectionTitle}>
+              <span className={styles.brushAccent}>Your semester</span>
+              <span className={styles.sectionTitleRest}>, in one place</span>
+            </h2>
             <p className={styles.sectionBody}>
               Abroadster keeps the people, plans, and photos of study abroad
-              together — so weekends don’t die in a group chat.
+              together so weekends don&apos;t die in a group chat.
             </p>
             <ul className={styles.promiseList}>
               {PROMISES.map((item) => (
@@ -145,7 +159,7 @@ export default function HomeV2PreviewPage() {
               <div className={styles.aboutPanelInner}>
                 <p className={styles.aboutPanelTitle}>Ready when you land</p>
                 <p className={styles.aboutPanelBody}>
-                  Open the map, find who’s already there, and jump into trips
+                  Open the map, find who&apos;s already there, and jump into trips
                   your classmates are planning this weekend.
                 </p>
                 <Link href="/features" className={styles.panelCta}>
@@ -160,9 +174,12 @@ export default function HomeV2PreviewPage() {
       <section className={styles.beats} id="how-it-works" aria-label="How Abroadster works">
         <div className={styles.beatsHead}>
           <p className={styles.sectionKicker}>How it works</p>
-          <h2 className={styles.sectionTitle}>Everything the semester needs</h2>
+          <h2 className={styles.sectionTitle}>
+            <span className={styles.brushAccent}>Everything</span>
+            <span className={styles.sectionTitleRest}> the semester needs</span>
+          </h2>
           <p className={styles.sectionBody}>
-            Same product stories as today — clearer rhythm, more breathing room,
+            Same product stories as today. Clearer rhythm, more breathing room,
             postcard identity intact.
           </p>
         </div>
@@ -186,9 +203,12 @@ export default function HomeV2PreviewPage() {
 
       <section className={styles.close}>
         <div className={styles.closeInner}>
-          <p className={styles.closeTitle}>Ready when you are</p>
+          <p className={styles.closeTitle}>
+            <span className={styles.joinWord}>Ready</span>
+            <span className={styles.closeTitleRest}> when you are</span>
+          </p>
           <p className={styles.closeBody}>
-            Download Abroadster and see who’s already in your city.
+            Download Abroadster and see who&apos;s already in your city.
           </p>
           <a
             href={SITE.appStoreUrl}
