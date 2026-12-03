@@ -15,7 +15,7 @@ const courier = Courier_Prime({
 
 const navSans = Plus_Jakarta_Sans({
   subsets: ['latin'],
-  weight: ['500', '600', '700'],
+  weight: '600',
   display: 'swap',
   variable: '--font-nav',
 });
