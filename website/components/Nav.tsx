@@ -8,6 +8,7 @@ import { SITE } from '@/lib/site';
 import styles from './Nav.module.css';
 
 const links = [
+  { href: '/home-v2', label: 'New home' },
   { href: '/features', label: 'How it works' },
   { href: '/postcard-studio', label: 'Postcard Studio' },
   { href: '/#about', label: 'About' },
@@ -35,13 +36,15 @@ export function Nav() {
         <nav className={styles.pill} aria-label="Primary">
           {links.map((l) => {
             const active =
-              l.href === '/features'
-                ? pathname === '/features'
-                : l.href === '/postcard-studio'
-                  ? pathname === '/postcard-studio'
-                  : l.href === '/contact'
-                    ? pathname === '/contact'
-                    : false;
+              l.href === '/home-v2'
+                ? pathname === '/home-v2'
+                : l.href === '/features'
+                  ? pathname === '/features'
+                  : l.href === '/postcard-studio'
+                    ? pathname === '/postcard-studio'
+                    : l.href === '/contact'
+                      ? pathname === '/contact'
+                      : false;
             return (
               <Link
                 key={l.href}
