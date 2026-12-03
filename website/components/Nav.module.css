@@ -83,7 +83,7 @@
 }
 
 .badgeImg {
-  height: 48px !important;
+  height: 40px !important;
   width: auto !important;
   display: block;
 }
@@ -137,7 +137,7 @@
 }
 
 .mbadge img {
-  height: 56px !important;
+  height: 48px !important;
   width: auto !important;
 }
 
@@ -161,7 +161,7 @@
   }
 
   .badgeImg {
-    height: 54px !important;
+    height: 44px !important;
   }
 
   .menu,
