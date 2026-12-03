@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { Courier_Prime } from 'next/font/google';
+import { Courier_Prime, Plus_Jakarta_Sans } from 'next/font/google';
 import { headers } from 'next/headers';
 import { Analytics } from '@vercel/analytics/next';
 import { SiteShell } from '@/components/SiteShell';
@@ -11,6 +11,13 @@ const courier = Courier_Prime({
   subsets: ['latin'],
   display: 'swap',
   variable: '--font-courier',
+});
+
+const navSans = Plus_Jakarta_Sans({
+  subsets: ['latin'],
+  weight: ['500', '600', '700'],
+  display: 'swap',
+  variable: '--font-nav',
 });
 
 export const metadata: Metadata = {
@@ -53,7 +60,7 @@ export default async function RootLayout({
   const isAdminRoute = headerList.get('x-admin-route') === '1';
 
   return (
-    <html lang="en" className={courier.variable}>
+    <html lang="en" className={`${courier.variable} ${navSans.variable}`}>
       <body className={courier.className}>
         {isAdminRoute ? children : <SiteShell>{children}</SiteShell>}
         {!isAdminRoute ? <Analytics /> : null}

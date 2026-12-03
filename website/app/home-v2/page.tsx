@@ -1,13 +1,14 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import type { Metadata } from 'next';
-import { Kaushan_Script } from 'next/font/google';
+import { Caveat_Brush } from 'next/font/google';
 import { Phone } from '@/components/Phone';
 import { Reveal } from '@/components/Reveal';
 import { FEATURES, SITE } from '@/lib/site';
 import styles from './home-v2.module.css';
 
-const brush = Kaushan_Script({
+/* Caveat Brush: free thick paint-brush stand-in for Canva Handelson Two */
+const brush = Caveat_Brush({
   weight: '400',
   subsets: ['latin'],
   display: 'swap',
