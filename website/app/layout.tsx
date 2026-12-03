@@ -27,7 +27,14 @@ export const metadata: Metadata = {
     title: `${SITE.name} · ${SITE.tagline}`,
     description: 'See where everyone’s traveling and join the adventure.',
     type: 'website',
-    images: [{ url: '/figma/logo-filled.png' }],
+    images: [
+      {
+        url: '/figma/logo-filled.png',
+        width: 1024,
+        height: 283,
+        alt: 'Abroadster',
+      },
+    ],
   },
   icons: {
     icon: [

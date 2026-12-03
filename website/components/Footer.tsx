@@ -36,6 +36,7 @@ export function Footer() {
           <div>
             <h3 className="type-bold">Explore</h3>
             <Link href="/">Home</Link>
+            <Link href="/home-v2">New home</Link>
             <Link href="/features">How it works</Link>
             <Link href="/#about">About</Link>
             <Link href="/contact">Contact</Link>
