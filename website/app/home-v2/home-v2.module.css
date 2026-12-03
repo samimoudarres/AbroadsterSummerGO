@@ -1,4 +1,4 @@
-/* Home v2 preview — postcard Abroadster × TripBFF smoothness.
+/* Home v2 preview: postcard Abroadster x App Store JOIN blueprint.
    Scoped to /home-v2 only. Live `/` is untouched. */
 
 .page {
@@ -8,6 +8,7 @@
   --v2-cream: #f3ddc5;
   --v2-paper: #f7ebe0;
   --v2-line: rgba(23, 88, 100, 0.14);
+  --v2-brush: var(--font-brush, 'Kaushan Script', 'Segoe Script', cursive);
   color: var(--v2-ink);
   background:
     radial-gradient(1200px 520px at 12% -10%, rgba(23, 88, 100, 0.08), transparent 60%),
@@ -19,22 +20,22 @@
 .hero {
   position: relative;
   min-height: min(92vh, 920px);
-  padding: 1.25rem 0 2.5rem;
+  padding: 1.25rem 0 2rem;
 }
 
 .heroInner {
-  width: min(1200px, calc(100% - 2rem));
+  width: min(1180px, calc(100% - 2rem));
   margin: 0 auto;
   display: grid;
-  gap: 1.75rem;
+  gap: 1.25rem;
   align-items: end;
 }
 
 @media (min-width: 960px) {
   .heroInner {
-    grid-template-columns: 1.05fr 0.95fr;
-    gap: 2.5rem;
-    min-height: 640px;
+    grid-template-columns: 0.95fr 1.05fr;
+    gap: 1.5rem;
+    min-height: 680px;
     align-items: center;
   }
 }
@@ -42,7 +43,7 @@
 .heroCopy {
   position: relative;
   z-index: 2;
-  max-width: 34rem;
+  max-width: 32rem;
 }
 
 .postage {
@@ -67,30 +68,53 @@
 }
 
 .eyebrow {
-  margin: 0 0 0.85rem;
-  font-size: clamp(0.95rem, 1.6vw, 1.1rem);
+  margin: 0 0 0.65rem;
+  font-size: clamp(0.9rem, 1.5vw, 1.05rem);
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--v2-teal);
 }
 
 .logo {
-  width: min(100%, 560px);
+  width: min(100%, 500px);
   height: auto;
   aspect-ratio: 1024 / 283;
   object-fit: contain;
   filter: drop-shadow(3px 5px 0 rgba(23, 88, 100, 0.16));
-  margin-bottom: 1rem;
+  margin-bottom: 0.35rem;
 }
 
 .headline {
   margin: 0 0 0.85rem;
   color: var(--v2-teal-deep);
-  font-size: clamp(1.65rem, 3.4vw, 2.55rem);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  max-width: 18ch;
+}
+
+.joinWord {
+  font-family: var(--font-brush), 'Kaushan Script', 'Segoe Script', cursive;
+  font-size: clamp(3.4rem, 8vw, 5.6rem);
+  font-weight: 400;
+  line-height: 0.9;
+  letter-spacing: 0.01em;
+  color: var(--v2-teal-deep);
+  transform: rotate(-3deg);
+  text-shadow: 2px 3px 0 rgba(23, 88, 100, 0.12);
+}
+
+.headlineRest {
+  font-family: var(--font-courier), 'Courier Prime', 'Courier New', Courier, monospace;
+  font-size: clamp(1.15rem, 2.2vw, 1.55rem);
   font-weight: 700;
-  line-height: 1.18;
-  max-width: 16ch;
+  line-height: 1.25;
+  letter-spacing: 0.02em;
+  text-transform: lowercase;
+  color: var(--v2-teal);
+  max-width: 18ch;
 }
 
 .lede {
@@ -143,16 +167,17 @@
   position: relative;
   display: flex;
   justify-content: center;
-  align-items: flex-end;
-  min-height: 320px;
+  align-items: center;
+  min-height: 360px;
+  margin-inline: -0.25rem;
 }
 
 .heroGlow {
   position: absolute;
-  inset: 12% 8% 0;
-  border-radius: 40% 40% 8% 8%;
+  inset: 6% 18% 4%;
+  border-radius: 42% 42% 18% 18%;
   background:
-    radial-gradient(circle at 50% 30%, rgba(23, 88, 100, 0.18), transparent 62%),
+    radial-gradient(circle at 50% 30%, rgba(23, 88, 100, 0.16), transparent 62%),
     linear-gradient(180deg, transparent, rgba(23, 88, 100, 0.08));
   filter: blur(8px);
   pointer-events: none;
@@ -161,16 +186,24 @@
 .heroPhone {
   position: relative;
   z-index: 1;
-  width: min(100%, 520px);
+  width: min(78vw, 340px);
   height: auto;
-  transform: rotate(7deg);
+  aspect-ratio: 476 / 674;
+  object-fit: contain;
+  transform: rotate(6deg);
   filter: drop-shadow(0 28px 48px rgba(15, 63, 72, 0.28));
 }
 
 @media (min-width: 960px) {
+  .heroVisual {
+    min-height: 640px;
+    justify-content: flex-end;
+    padding-right: 0.5rem;
+  }
+
   .heroPhone {
-    width: min(100%, 620px);
-    transform: rotate(10deg) translateY(12px);
+    width: min(100%, 430px);
+    transform: rotate(8deg) translateY(8px);
   }
 }
 
@@ -273,8 +306,22 @@
   color: var(--v2-teal-deep);
   font-size: clamp(1.55rem, 3vw, 2.2rem);
   font-weight: 700;
-  line-height: 1.2;
-  max-width: 16ch;
+  line-height: 1.15;
+  max-width: 18ch;
+}
+
+.brushAccent {
+  font-family: var(--font-brush), 'Kaushan Script', 'Segoe Script', cursive;
+  font-weight: 400;
+  font-size: 1.18em;
+  letter-spacing: 0.01em;
+  display: inline-block;
+  transform: rotate(-2deg);
+  transform-origin: left center;
+}
+
+.sectionTitleRest {
+  font-family: var(--font-courier), 'Courier Prime', 'Courier New', Courier, monospace;
 }
 
 .sectionBody {
@@ -456,9 +503,27 @@
 
 .closeTitle {
   margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.1rem;
   font-size: clamp(1.55rem, 3vw, 2.15rem);
   font-weight: 700;
-  line-height: 1.2;
+  line-height: 1.1;
+}
+
+.closeTitle .joinWord {
+  color: var(--v2-cream);
+  text-shadow: 2px 3px 0 rgba(0, 0, 0, 0.18);
+  transform: rotate(-2deg);
+}
+
+.closeTitleRest {
+  font-family: var(--font-courier), 'Courier Prime', 'Courier New', Courier, monospace;
+  font-size: 0.72em;
+  letter-spacing: 0.03em;
+  text-transform: lowercase;
+  opacity: 0.95;
 }
 
 .closeBody {
