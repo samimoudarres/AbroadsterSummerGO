@@ -7,8 +7,8 @@
   --max: 1280px;
   --header-h: auto;
   --badge-h: 144px;
-  --nav-badge-h: 64px;
-  --nav-logo-h: 104px;
+  --nav-badge-h: 58px;
+  --nav-logo-h: 78px;
   --text-body: clamp(1.4rem, 2.6vw, 1.85rem);
   --text-lead: clamp(1.95rem, 4vw, 2.85rem);
   --text-title: clamp(1.9rem, 3.5vw, 2.55rem);

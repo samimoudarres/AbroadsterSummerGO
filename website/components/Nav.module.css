@@ -2,17 +2,19 @@
   position: sticky;
   top: 0;
   z-index: 40;
-  background: var(--teal);
-  box-shadow: 0 0.33px 0 #a6a6aa;
+  background: rgba(23, 88, 100, 0.96);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid rgba(243, 221, 197, 0.12);
 }
 
 .bar {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: 1.25rem;
   justify-content: space-between;
-  padding: 0.2rem 0;
-  line-height: 0;
+  padding: 0.55rem 0;
+  min-height: 4.5rem;
 }
 
 .brand {
@@ -22,7 +24,7 @@
 }
 
 .logo {
-  height: var(--nav-logo-h);
+  height: 72px;
   width: auto;
   object-fit: contain;
   display: block;
@@ -31,32 +33,48 @@
 .pill {
   display: none;
   align-items: center;
-  gap: 1.5rem;
-  padding: 0.35rem 1.15rem;
+  justify-content: center;
+  gap: 0.15rem;
+  padding: 0.3rem;
   border-radius: 999px;
-  background: rgba(243, 221, 197, 0.25);
-  line-height: 1.2;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(243, 221, 197, 0.14);
 }
 
 .link {
-  color: var(--white);
-  font-family: inherit;
-  font-size: 1.05rem;
-  font-weight: 700;
+  color: rgba(255, 255, 255, 0.88);
+  font-family: var(--font-nav), 'Plus Jakarta Sans', system-ui, sans-serif;
+  font-size: 0.98rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
   white-space: nowrap;
-  line-height: 1.2;
+  line-height: 1;
+  padding: 0.7rem 1rem;
+  border-radius: 999px;
+  transition: background 0.18s ease, color 0.18s ease;
 }
 
-.link:hover,
+.link:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+  text-decoration: none;
+}
+
 .active {
-  text-decoration: underline;
-  text-underline-offset: 4px;
+  color: #175864;
+  background: var(--cream);
+  text-decoration: none;
+}
+
+.active:hover {
+  color: #175864;
+  background: #fff;
 }
 
 .right {
   display: flex;
   align-items: center;
-  gap: 0.65rem;
+  gap: 0.75rem;
   flex-shrink: 0;
 }
 
@@ -65,59 +83,85 @@
 }
 
 .badgeImg {
-  height: var(--nav-badge-h) !important;
+  height: 52px !important;
   width: auto !important;
   display: block;
 }
 
 .menu {
-  border: 1.5px solid rgba(243, 221, 197, 0.35);
-  background: rgba(243, 221, 197, 0.12);
+  border: 1px solid rgba(243, 221, 197, 0.28);
+  background: rgba(255, 255, 255, 0.08);
   color: var(--cream);
-  font-family: inherit;
-  font-weight: 700;
-  font-size: 1rem;
+  font-family: var(--font-nav), 'Plus Jakarta Sans', system-ui, sans-serif;
+  font-weight: 650;
+  font-size: 0.95rem;
+  letter-spacing: 0.02em;
   border-radius: 999px;
-  padding: 0.35rem 0.8rem;
+  padding: 0.65rem 1rem;
   cursor: pointer;
-  line-height: 1.2;
+  line-height: 1;
+  transition: background 0.18s ease, border-color 0.18s ease;
+}
+
+.menu:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(243, 221, 197, 0.4);
 }
 
 .mobile {
   display: flex;
   flex-direction: column;
-  gap: 0.2rem;
-  padding: 0.35rem 1.25rem 0.85rem;
-  border-top: 1px solid rgba(243, 221, 197, 0.15);
-  background: var(--teal);
-  line-height: 1.2;
+  gap: 0.35rem;
+  padding: 0.35rem 1.25rem 1.1rem;
+  border-top: 1px solid rgba(243, 221, 197, 0.12);
+  background: rgba(15, 63, 72, 0.98);
 }
 
 .mlink {
-  padding: 0.55rem 0.4rem;
+  padding: 0.85rem 0.9rem;
   color: var(--cream);
-  font-family: inherit;
-  font-weight: 700;
-  font-size: 1.2rem;
+  font-family: var(--font-nav), 'Plus Jakarta Sans', system-ui, sans-serif;
+  font-weight: 600;
+  font-size: 1.05rem;
+  border-radius: 0.85rem;
+  transition: background 0.18s ease;
+}
+
+.mlink:hover {
+  background: rgba(255, 255, 255, 0.08);
 }
 
 .mbadge {
-  padding: 0.35rem 0 0.1rem;
+  padding: 0.55rem 0.25rem 0.15rem;
   width: fit-content;
 }
 
 .mbadge img {
-  height: var(--nav-badge-h) !important;
+  height: 56px !important;
   width: auto !important;
 }
 
-@media (min-width: 900px) {
+@media (min-width: 960px) {
+  .bar {
+    padding: 0.65rem 0;
+    min-height: 5rem;
+  }
+
+  .logo {
+    height: 78px;
+  }
+
   .pill {
     display: flex;
   }
 
   .badgeDesk {
-    display: inline-block;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .badgeImg {
+    height: 58px !important;
   }
 
   .menu,
@@ -126,12 +170,13 @@
   }
 }
 
-@media (max-width: 899px) {
-  .bar {
-    padding: 0.15rem 0;
+@media (max-width: 959px) {
+  .logo {
+    height: 64px;
   }
 
-  .logo {
-    height: 84px;
+  .bar {
+    padding: 0.45rem 0;
+    min-height: 4rem;
   }
 }
