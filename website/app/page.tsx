@@ -73,11 +73,12 @@ export default function HomePage() {
                 aria-label="Download on the App Store"
               >
                 <Image
-                  src="/figma/app-store-figma.png"
+                  src="/app-store-badge.svg"
                   alt="Download on the App Store"
-                  width={440}
-                  height={144}
+                  width={596}
+                  height={200}
                   priority
+                  unoptimized
                 />
               </a>
               <Link href="/features" className="btn btn-outline">
@@ -91,11 +92,13 @@ export default function HomePage() {
             <Image
               src="/figma/phone-map-hero.png"
               alt="Abroadster map showing friends and programs in Paris"
-              width={476}
-              height={674}
+              width={1404}
+              height={2010}
               className={styles.heroPhone}
               priority
-              sizes="(max-width: 960px) 78vw, 400px"
+              unoptimized
+              quality={100}
+              sizes="(max-width: 960px) 78vw, 440px"
             />
           </div>
         </div>
@@ -202,10 +205,11 @@ export default function HomePage() {
             aria-label="Download on the App Store"
           >
             <Image
-              src="/figma/app-store-figma.png"
+              src="/app-store-badge.svg"
               alt="Download on the App Store"
-              width={440}
-              height={144}
+              width={596}
+              height={200}
+              unoptimized
             />
           </a>
         </div>
@@ -213,3 +217,4 @@ export default function HomePage() {
     </>
   );
 }
+

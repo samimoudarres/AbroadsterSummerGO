@@ -17,11 +17,14 @@ export function Phone({ src, alt, priority, className }: Props) {
     <Image
       src={src}
       alt={alt}
-      width={720}
-      height={1480}
+      width={1125}
+      height={1998}
       priority={priority}
+      // Keep UI screenshots crisp: skip AVIF/WebP recompress that softens text.
+      unoptimized
+      quality={100}
       className={styles.img}
-      sizes="(max-width: 768px) 85vw, 360px"
+      sizes="(max-width: 768px) 78vw, 420px"
     />
   );
 

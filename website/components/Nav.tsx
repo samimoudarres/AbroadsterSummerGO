@@ -60,11 +60,12 @@ export function Nav() {
             aria-label="Download on the App Store"
           >
             <Image
-              src="/figma/app-store-figma.png"
+              src="/app-store-badge.svg"
               alt="Download on the App Store"
-              width={440}
-              height={144}
+              width={596}
+              height={200}
               className={styles.badgeImg}
+              unoptimized
             />
           </a>
           <button
@@ -99,10 +100,11 @@ export function Nav() {
             onClick={() => setOpen(false)}
           >
             <Image
-              src="/figma/app-store-figma.png"
+              src="/app-store-badge.svg"
               alt="Download on the App Store"
-              width={440}
-              height={144}
+              width={596}
+              height={200}
+              unoptimized
             />
           </a>
         </div>
@@ -110,3 +112,4 @@ export function Nav() {
     </header>
   );
 }
+

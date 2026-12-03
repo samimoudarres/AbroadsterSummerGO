@@ -120,13 +120,13 @@
 }
 
 .storeBadge img {
-  height: 76px !important;
+  height: 108px !important;
   width: auto !important;
 }
 
 @media (min-width: 700px) {
   .storeBadge img {
-    height: 92px !important;
+    height: 132px !important;
   }
 }
 
@@ -152,22 +152,23 @@
 .heroPhone {
   position: relative;
   z-index: 1;
-  width: min(78vw, 320px);
+  width: min(78vw, 360px);
   height: auto;
-  aspect-ratio: 476 / 674;
+  aspect-ratio: 1404 / 2010;
   object-fit: contain;
+  image-rendering: auto;
   transform: rotate(6deg);
   filter: drop-shadow(0 24px 40px rgba(15, 63, 72, 0.28));
 }
 
 @media (min-width: 960px) {
   .heroVisual {
-    min-height: 520px;
+    min-height: 560px;
     justify-content: flex-end;
   }
 
   .heroPhone {
-    width: min(100%, 400px);
+    width: min(100%, 440px);
     transform: rotate(8deg) translateY(4px);
   }
 }

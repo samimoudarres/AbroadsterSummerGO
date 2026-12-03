@@ -57,10 +57,11 @@ export default function FeaturesPage() {
               rel="noopener noreferrer"
             >
               <Image
-                src="/figma/app-store-figma.png"
+                src="/app-store-badge.svg"
                 alt="Download on the App Store"
-                width={440}
-                height={144}
+                width={596}
+                height={200}
+                unoptimized
               />
             </a>
             <Link href="/contact" className="btn btn-cream">
@@ -72,3 +73,4 @@ export default function FeaturesPage() {
     </div>
   );
 }
+
