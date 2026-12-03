@@ -39,7 +39,9 @@ export default function HomeV2PreviewPage() {
 
   return (
     <div className={styles.page}>
-      <p className={styles.previewNote}>Preview · New home (live site stays on Home)</p>
+      <p className={styles.previewNote}>
+        Preview · Main landing redesign (current Home stays live until switch)
+      </p>
 
       <section className={styles.hero} aria-label="Abroadster preview hero">
         <Image
