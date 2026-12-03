@@ -1,20 +1,33 @@
+@font-face {
+  font-family: 'Abroadster Brush';
+  src: url('/fonts/yellowtail.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
   --teal: #175864;
+  --teal-deep: #0f3f48;
   --cream: #f3ddc5;
-  --ink: #3b4952;
+  --paper: #f7ebe0;
+  --ink: #2a3a42;
   --white: #ffffff;
   --muted: #4a5c64;
-  --max: 1280px;
+  --line: rgba(23, 88, 100, 0.14);
+  --max: 1180px;
   --header-h: auto;
-  --badge-h: 144px;
+  --badge-h: 88px;
   --nav-badge-h: 58px;
   --nav-logo-h: 78px;
-  --text-body: clamp(1.4rem, 2.6vw, 1.85rem);
-  --text-lead: clamp(1.95rem, 4vw, 2.85rem);
-  --text-title: clamp(1.9rem, 3.5vw, 2.55rem);
-  --text-stamp: clamp(1.45rem, 2.4vw, 1.9rem);
+  --text-body: clamp(1.05rem, 1.7vw, 1.22rem);
+  --text-lead: clamp(1.15rem, 2vw, 1.4rem);
+  --text-title: clamp(1.55rem, 3vw, 2.15rem);
+  --text-stamp: clamp(0.95rem, 1.4vw, 1.1rem);
   --font-site: var(--font-courier), 'Courier Prime', 'Courier New', Courier,
     monospace;
+  --font-brush: 'Abroadster Brush', 'Yellowtail', 'Segoe Script', cursive;
+  --font-ui: var(--font-nav), 'Plus Jakarta Sans', system-ui, sans-serif;
 }
 
 * {
@@ -36,7 +49,7 @@ body {
   color: var(--ink);
   font-size: var(--text-body);
   line-height: 1.5;
-  background: var(--cream);
+  background: var(--paper);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -104,7 +117,10 @@ textarea {
 .page {
   position: relative;
   min-height: 100vh;
-  background: var(--cream);
+  background:
+    radial-gradient(1100px 480px at 8% -8%, rgba(23, 88, 100, 0.07), transparent 58%),
+    radial-gradient(900px 420px at 100% 0%, rgba(243, 221, 197, 0.85), transparent 55%),
+    var(--paper);
 }
 
 .wrap {
@@ -122,8 +138,17 @@ textarea {
 .type-bold {
   font-family: inherit;
   font-weight: 700;
-  line-height: 1.3;
+  line-height: 1.25;
   font-size: var(--text-title);
+}
+
+.brush {
+  font-family: var(--font-brush);
+  font-weight: 400;
+  letter-spacing: 0.01em;
+  line-height: 0.95;
+  -webkit-text-stroke: 0.55px currentColor;
+  paint-order: stroke fill;
 }
 
 .muted {
@@ -137,12 +162,12 @@ textarea {
   gap: 0.45rem;
   border-radius: 999px;
   border: 1.5px solid transparent;
-  padding: 1rem 1.55rem;
-  font-family: inherit;
-  font-weight: 700;
-  font-size: 1.3rem;
+  padding: 0.8rem 1.25rem;
+  font-family: var(--font-ui);
+  font-weight: 650;
+  font-size: 1rem;
   cursor: pointer;
-  transition: transform 0.18s ease, background 0.18s ease;
+  transition: transform 0.18s ease, background 0.18s ease, border-color 0.18s ease;
 }
 
 .btn:hover {
@@ -151,12 +176,23 @@ textarea {
 
 .btn-cream {
   background: var(--cream);
-  color: var(--teal);
+  color: var(--teal-deep);
 }
 
 .btn-teal {
   background: var(--teal);
   color: var(--cream);
+}
+
+.btn-outline {
+  background: rgba(255, 255, 255, 0.4);
+  border-color: rgba(23, 88, 100, 0.28);
+  color: var(--teal-deep);
+}
+
+.btn-outline:hover {
+  background: rgba(255, 255, 255, 0.75);
+  border-color: rgba(23, 88, 100, 0.45);
 }
 
 .store-badge {
@@ -173,13 +209,14 @@ textarea {
 .field {
   display: flex;
   flex-direction: column;
-  gap: 0.45rem;
-  margin-bottom: 1.1rem;
+  gap: 0.4rem;
+  margin-bottom: 0.95rem;
 }
 
 .field label {
-  font-weight: 700;
-  font-size: 1.25rem;
+  font-family: var(--font-ui);
+  font-weight: 650;
+  font-size: 0.98rem;
   color: var(--teal);
 }
 
@@ -188,11 +225,11 @@ textarea {
   width: 100%;
   border: 1.5px solid rgba(23, 88, 100, 0.22);
   background: var(--white);
-  border-radius: 10px;
-  padding: 0.95rem 1.05rem;
+  border-radius: 12px;
+  padding: 0.85rem 1rem;
   outline: none;
-  font-family: inherit;
-  font-size: 1.3rem;
+  font-family: var(--font-site);
+  font-size: 1.05rem;
 }
 
 .field input:focus,
@@ -202,7 +239,7 @@ textarea {
 }
 
 .field textarea {
-  min-height: 140px;
+  min-height: 130px;
   resize: vertical;
 }
 
@@ -217,9 +254,9 @@ textarea {
 
 .form-note {
   border-radius: 10px;
-  padding: 0.9rem 1rem;
-  margin-bottom: 1rem;
-  font-size: 1.25rem;
+  padding: 0.8rem 0.95rem;
+  margin-bottom: 0.9rem;
+  font-size: 1.05rem;
 }
 
 .form-note.ok {

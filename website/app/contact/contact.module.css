@@ -1,44 +1,67 @@
 .page {
   display: grid;
-  gap: 1.15rem;
-  padding: 1.5rem 0 2.5rem;
+  gap: 1rem;
+  padding: 1.15rem 0 2rem;
 }
 
 @media (min-width: 900px) {
   .page {
-    grid-template-columns: 0.95fr 1.05fr;
-    gap: 1.75rem;
+    grid-template-columns: 0.9fr 1.1fr;
+    gap: 1.5rem;
     align-items: start;
   }
 }
 
-.intro h1 {
-  margin: 0 0 0.55rem;
-  color: var(--teal);
-  font-family: inherit;
-  font-size: var(--text-title);
+.kicker {
+  margin: 0 0 0.4rem;
+  display: inline-flex;
+  padding: 0.35rem 0.7rem;
+  border-radius: 999px;
+  border: 1.5px dashed rgba(23, 88, 100, 0.35);
+  background: rgba(243, 221, 197, 0.55);
+  color: var(--teal-deep);
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
-.intro p {
+.title {
+  margin: 0 0 0.5rem;
+  color: var(--teal-deep);
+  font-size: clamp(1.7rem, 3.2vw, 2.4rem);
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.brush {
+  font-family: var(--font-brush);
+  font-weight: 400;
+  display: inline-block;
+  transform: rotate(-2deg);
+  -webkit-text-stroke: 0.5px currentColor;
+  paint-order: stroke fill;
+}
+
+.lede {
   margin: 0;
   line-height: 1.5;
   max-width: 32rem;
-  font-family: inherit;
+  color: var(--muted);
   font-size: var(--text-body);
 }
 
 .list {
-  margin: 1rem 0 0;
-  padding-left: 1.2rem;
+  margin: 0.9rem 0 0;
+  padding-left: 1.15rem;
   max-width: 36rem;
   color: var(--muted);
-  font-family: inherit;
   font-size: var(--text-body);
-  line-height: 1.55;
+  line-height: 1.5;
 }
 
 .list li {
-  margin-bottom: 0.55rem;
+  margin-bottom: 0.45rem;
 }
 
 .list a {
@@ -48,15 +71,15 @@
 }
 
 .panel {
-  background: rgba(255, 255, 255, 0.55);
+  background: rgba(255, 255, 255, 0.62);
   border: 1px solid rgba(23, 88, 100, 0.14);
-  border-radius: 8px;
-  padding: 1.25rem 1.1rem 1.4rem;
-  box-shadow: 0 12px 28px rgba(23, 88, 100, 0.08);
+  border-radius: 1rem;
+  padding: 1.15rem 1.05rem 1.25rem;
+  box-shadow: 0 14px 28px rgba(23, 88, 100, 0.08);
 }
 
 @media (min-width: 600px) {
   .panel {
-    padding: 1.4rem 1.35rem 1.55rem;
+    padding: 1.25rem 1.25rem 1.35rem;
   }
 }

@@ -16,10 +16,10 @@ export function Footer() {
             height={64}
             className={styles.logo}
           />
-          <p className="type">{SITE.tagline}</p>
+          <p className={styles.tagline}>{SITE.tagline}</p>
           <a
             href={SITE.appStoreUrl}
-            className="store-badge"
+            className={`store-badge ${styles.badge}`}
             target="_blank"
             rel="noopener noreferrer"
             aria-label="Download on the App Store"
@@ -34,22 +34,21 @@ export function Footer() {
         </div>
         <div className={styles.cols}>
           <div>
-            <h3 className="type-bold">Explore</h3>
+            <h3>Explore</h3>
             <Link href="/">Home</Link>
-            <Link href="/home-v2">New home</Link>
             <Link href="/features">How it works</Link>
             <Link href="/#about">About</Link>
             <Link href="/contact">Contact</Link>
           </div>
           <div>
-            <h3 className="type-bold">Legal</h3>
+            <h3>Legal</h3>
             <Link href="/privacy">Privacy</Link>
             <Link href="/terms">Terms</Link>
             <Link href="/delete-account">Delete account</Link>
             <Link href="/support">Support</Link>
           </div>
           <div>
-            <h3 className="type-bold">Say hello</h3>
+            <h3>Say hello</h3>
             <Link href="/support">Support</Link>
             <Link href="/contact">Contact form</Link>
           </div>

@@ -8,7 +8,6 @@ import { SITE } from '@/lib/site';
 import styles from './Nav.module.css';
 
 const links = [
-  { href: '/home-v2', label: 'New home' },
   { href: '/features', label: 'How it works' },
   { href: '/#about', label: 'About' },
   { href: '/contact', label: 'Contact' },
@@ -35,13 +34,11 @@ export function Nav() {
         <nav className={styles.pill} aria-label="Primary">
           {links.map((l) => {
             const active =
-              l.href === '/home-v2'
-                ? pathname === '/home-v2'
-                : l.href === '/features'
-                  ? pathname === '/features'
-                  : l.href === '/contact'
-                    ? pathname === '/contact'
-                    : false;
+              l.href === '/features'
+                ? pathname === '/features'
+                : l.href === '/contact'
+                  ? pathname === '/contact'
+                  : false;
             return (
               <Link
                 key={l.href}

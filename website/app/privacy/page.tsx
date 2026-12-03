@@ -9,7 +9,7 @@ import {
 export const metadata: Metadata = {
   title: 'Privacy Policy',
   description:
-    'Abroadster Privacy Policy — how we collect, use, and protect your information.',
+    'Abroadster Privacy Policy: how we collect, use, and protect your information.',
 };
 
 export default function PrivacyPage() {

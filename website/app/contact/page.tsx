@@ -12,9 +12,12 @@ export default function ContactPage() {
   return (
     <div className={`wrap ${styles.page}`}>
       <Reveal className={styles.intro}>
-        <h1 className="type-bold">Contact</h1>
-        <p className="muted">
-          Partnerships, press, schools, bugs, or hellos. Send a note and we’ll
+        <p className={styles.kicker}>Contact</p>
+        <h1 className={styles.title}>
+          <span className={styles.brush}>Say hello</span>
+        </h1>
+        <p className={styles.lede}>
+          Partnerships, press, schools, bugs, or hellos. Send a note and we will
           reply.
         </p>
       </Reveal>

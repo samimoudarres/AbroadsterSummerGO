@@ -16,8 +16,12 @@ export default function FeaturesPage() {
   return (
     <div className={styles.page}>
       <section className={`wrap ${styles.strip}`}>
-        <h1 className="type-bold">How it works</h1>
-        <p className="type">
+        <p className={styles.kicker}>How it works</p>
+        <h1 className={styles.title}>
+          <span className={styles.brush}>Everything</span>
+          <span className={styles.titleRest}> the semester needs</span>
+        </h1>
+        <p className={styles.lede}>
           Six screens from the real app. Scroll through and see what you get.
         </p>
       </section>
@@ -31,8 +35,8 @@ export default function FeaturesPage() {
           >
             <div className={styles.copy}>
               <span className={styles.stamp}>{f.stamp}</span>
-              <h2 className="type-bold">{f.title}</h2>
-              <p className="type">{f.blurb}</p>
+              <h2>{f.title}</h2>
+              <p>{f.blurb}</p>
             </div>
             <Phone src={f.image} alt={f.alt} priority={i === 0} />
           </Reveal>
@@ -41,11 +45,14 @@ export default function FeaturesPage() {
 
       <section className={styles.end}>
         <div className={`wrap ${styles.endInner}`}>
-          <p className="type-bold">Ready to join the map?</p>
+          <div>
+            <p className={styles.endBrush}>Ready</p>
+            <p className={styles.endRest}>to join the map?</p>
+          </div>
           <div className={styles.endCta}>
             <a
               href={SITE.appStoreUrl}
-              className="store-badge"
+              className={`store-badge ${styles.badge}`}
               target="_blank"
               rel="noopener noreferrer"
             >

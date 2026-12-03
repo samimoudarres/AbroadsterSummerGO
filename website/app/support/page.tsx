@@ -15,11 +15,14 @@ export default function SupportPage() {
   return (
     <div className={`wrap ${styles.page}`}>
       <Reveal className={styles.intro}>
-        <h1 className="type-bold">Abroadster Support</h1>
-        <p className="muted">
+        <p className={styles.kicker}>Support</p>
+        <h1 className={styles.title}>
+          <span className={styles.brush}>We can help</span>
+        </h1>
+        <p className={styles.lede}>
           Need help with the Abroadster app? Send a message with the form below
-          and we’ll reply to the email you provide. Your note is stored securely
-          — you never need our personal inbox address.
+          and we will reply to the email you provide. Your note is stored
+          securely. You never need our personal inbox address.
         </p>
         <ul className={styles.list}>
           <li>
@@ -51,10 +54,19 @@ export default function SupportPage() {
         </ul>
       </Reveal>
       <Reveal className={styles.panel}>
-        <h2 className="type-bold" style={{ marginTop: 0, fontSize: '1.35rem' }}>
+        <h2
+          style={{
+            marginTop: 0,
+            marginBottom: '0.85rem',
+            fontSize: '1.15rem',
+            color: 'var(--teal-deep)',
+            fontFamily: 'var(--font-ui)',
+            fontWeight: 650,
+          }}
+        >
           Send a support message
         </h2>
-          <ContactForm source="support" />
+        <ContactForm source="support" />
       </Reveal>
     </div>
   );

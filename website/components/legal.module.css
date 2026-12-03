@@ -1,26 +1,29 @@
 .doc {
-  padding: 1.75rem 0 3.5rem;
+  padding: 1.15rem 0 2.25rem;
   max-width: 46rem;
 }
 
 .eyebrow {
-  margin: 0 0 0.35rem;
+  margin: 0 0 0.3rem;
   color: var(--muted);
-  font-size: 0.95rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 .title {
-  margin: 0 0 0.5rem;
-  color: var(--teal);
+  margin: 0 0 0.45rem;
+  color: var(--teal-deep);
   font-family: inherit;
   font-size: var(--text-title);
   line-height: 1.2;
 }
 
 .meta {
-  margin: 0 0 1.75rem;
+  margin: 0 0 1.25rem;
   color: var(--muted);
-  font-size: 1rem;
+  font-size: 0.98rem;
   line-height: 1.45;
 }
 
@@ -31,14 +34,15 @@
 }
 
 .section {
-  margin-bottom: 1.35rem;
+  margin-bottom: 1.1rem;
 }
 
 .section h2 {
-  margin: 0 0 0.4rem;
-  color: var(--teal);
-  font-family: inherit;
-  font-size: 1.2rem;
+  margin: 0 0 0.35rem;
+  color: var(--teal-deep);
+  font-family: var(--font-ui);
+  font-size: 1.05rem;
+  font-weight: 650;
 }
 
 .section p {
@@ -46,18 +50,18 @@
   white-space: pre-wrap;
   color: var(--ink);
   font-family: inherit;
-  font-size: 1.05rem;
-  line-height: 1.55;
+  font-size: 1.02rem;
+  line-height: 1.5;
 }
 
 .box {
   background: rgba(23, 88, 100, 0.06);
   border: 1px solid rgba(23, 88, 100, 0.16);
-  border-radius: 10px;
-  padding: 0.95rem 1.05rem;
-  margin: 1rem 0 1.35rem;
+  border-radius: 12px;
+  padding: 0.85rem 1rem;
+  margin: 0.85rem 0 1.15rem;
   color: var(--ink);
-  font-size: 1.05rem;
+  font-size: 1.02rem;
   line-height: 1.5;
 }
 
@@ -71,17 +75,17 @@
   margin: 0.4rem 0 0;
   padding-left: 1.2rem;
   color: var(--ink);
-  font-size: 1.05rem;
-  line-height: 1.55;
+  font-size: 1.02rem;
+  line-height: 1.5;
 }
 
 .list li {
-  margin-bottom: 0.4rem;
+  margin-bottom: 0.35rem;
 }
 
 .lead {
-  margin: 0 0 1rem;
+  margin: 0 0 0.9rem;
   color: var(--ink);
-  font-size: 1.1rem;
-  line-height: 1.55;
+  font-size: 1.05rem;
+  line-height: 1.5;
 }
