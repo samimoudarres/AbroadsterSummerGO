@@ -6,7 +6,7 @@ export const SITE = {
 
   /** Used only server-side for contact routing. Never render on pages. */
 
-  supportEmail: 'samimoudarres@hotmail.com',
+  supportEmail: 'Sami@abroadster.org',
 
   appStoreUrl: 'https://apps.apple.com/app/id6800081262',
 

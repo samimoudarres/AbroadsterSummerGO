@@ -1,7 +1,8 @@
-/** Mirrored from app lib/legal — keep in sync when policies change. */
+/** Mirrored from app lib/legal/termsOfUse.ts — keep in sync when policies change. */
+
 export const TERMS_OF_USE_TITLE = 'Terms of Use';
 
-export const TERMS_OF_USE_EFFECTIVE = 'August 21, 2026';
+export const TERMS_OF_USE_EFFECTIVE = 'December 3, 2026';
 
 export const TERMS_OF_USE_SECTIONS: Array<{ heading: string; body: string }> = [
   {
@@ -10,7 +11,7 @@ export const TERMS_OF_USE_SECTIONS: Array<{ heading: string; body: string }> = [
 
 By creating an account, tapping "I agree," or using the Service, you accept these Terms and our Privacy Policy. If you do not agree, do not use the Service.
 
-Contact: samimoudarres@hotmail.com`,
+Contact: Sami@abroadster.org`,
   },
   {
     heading: '2. Eligibility',
@@ -33,7 +34,9 @@ We may modify, suspend, or discontinue features. We do not guarantee uninterrupt
   },
   {
     heading: '4. Accounts and student verification',
-    body: `Some features may offer verified-student status when you register with a qualifying school email. Verification does not guarantee admission to any school program, visa, housing, or travel arrangement. Abroadster is not a university, travel agency, or insurance provider.`,
+    body: `Some features may offer verified-student status when you register with a qualifying school email. Verification does not guarantee admission to any school program, visa, housing, or travel arrangement. Abroadster is not a university, travel agency, or insurance provider.
+
+If a university or other institution discusses Abroadster with students or enters a partnership with us, that does not by itself make Abroadster an agent, employee, or official channel of that institution unless a separate written agreement says so.`,
   },
   {
     heading: '5. Your content and license',
@@ -82,23 +85,27 @@ You are solely responsible for your travel decisions, compliance with local laws
     heading: '11. Disclaimers',
     body: `THE SERVICE IS PROVIDED "AS IS" AND "AS AVAILABLE." TO THE MAXIMUM EXTENT PERMITTED BY LAW, ABROADSTER DISCLAIMS ALL WARRANTIES, EXPRESS OR IMPLIED, INCLUDING MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NON-INFRINGEMENT.
 
-We do not warrant that the Service will be secure, accurate, or available at any particular time, or that User Content will be error-free.`,
+We implement security and reliability measures described in our Privacy Policy, but we do not warrant that the Service will be uninterrupted, error-free, or immune from all security incidents, or that User Content will be complete or accurate at all times.`,
   },
   {
     heading: '12. Limitation of liability',
-    body: `TO THE MAXIMUM EXTENT PERMITTED BY LAW, ABROADSTER AND ITS OFFICERS, EMPLOYEES, AND PARTNERS WILL NOT BE LIABLE FOR INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, EXEMPLARY, OR PUNITIVE DAMAGES, OR ANY LOSS OF PROFITS, DATA, OR GOODWILL, ARISING FROM YOUR USE OF THE SERVICE.
+    body: `TO THE MAXIMUM EXTENT PERMITTED BY LAW, ABROADSTER AND ITS AFFILIATES, OFFICERS, DIRECTORS, EMPLOYEES, AGENTS, AND CONTRACTORS WILL NOT BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, EXEMPLARY, OR PUNITIVE DAMAGES, OR ANY LOSS OF PROFITS, REVENUE, DATA, GOODWILL, OR OTHER INTANGIBLE LOSSES, ARISING OUT OF OR RELATED TO YOUR ACCESS TO OR USE OF (OR INABILITY TO USE) THE SERVICE, WHETHER BASED IN WARRANTY, CONTRACT, TORT (INCLUDING NEGLIGENCE), STATUTE, OR ANY OTHER LEGAL THEORY, EVEN IF WE HAVE BEEN ADVISED OF THE POSSIBILITY OF SUCH DAMAGES.
 
-OUR TOTAL LIABILITY FOR ANY CLAIM ARISING OUT OF THESE TERMS OR THE SERVICE WILL NOT EXCEED THE GREATER OF (A) THE AMOUNTS YOU PAID US FOR THE SERVICE IN THE 12 MONTHS BEFORE THE CLAIM OR (B) USD $50.
+EXCEPT AS PROHIBITED BY LAW, OUR TOTAL LIABILITY FOR ALL CLAIMS ARISING OUT OF OR RELATED TO THESE TERMS OR THE SERVICE WILL NOT EXCEED THE GREATER OF (A) THE AMOUNTS YOU PAID TO ABROADSTER FOR THE SERVICE IN THE TWELVE (12) MONTHS BEFORE THE CLAIM AROSE OR (B) ONE HUNDRED U.S. DOLLARS (USD $100).
 
-Some jurisdictions do not allow certain limitations; in those places, our liability is limited to the fullest extent permitted.`,
+Nothing in these Terms limits or excludes liability that cannot be limited or excluded under applicable law, including (where such limitations are not permitted) liability for death or personal injury caused by negligence, fraud or fraudulent misrepresentation, or gross negligence or willful misconduct.
+
+Universities, schools, and other institutions that recommend or discuss Abroadster are not liable for Abroadster's operation of the Service solely because of that recommendation or discussion, unless a separate written agreement says otherwise.
+
+Some jurisdictions do not allow certain limitations; in those places, our liability is limited to the fullest extent permitted by law.`,
   },
   {
     heading: '13. Indemnity',
-    body: `You agree to defend and indemnify Abroadster and its team against claims, damages, and expenses (including reasonable attorneys' fees) arising from your User Content, your misuse of the Service, or your violation of these Terms or applicable law.`,
+    body: `You agree to defend and indemnify Abroadster and its officers, directors, employees, agents, and contractors against claims, damages, and expenses (including reasonable attorneys' fees) arising from your User Content, your misuse of the Service, or your violation of these Terms or applicable law, except to the extent caused by Abroadster's willful misconduct or gross negligence.`,
   },
   {
     heading: '14. Termination',
-    body: `You may stop using the Service at any time. Delete your account in the app under Profile → Settings → Delete account, or use https://abroadster.vercel.app/delete-account. You may also email samimoudarres@hotmail.com.
+    body: `You may stop using the Service at any time. Delete your account in the app under Profile → Settings → Delete account, or use https://abroadster.vercel.app/delete-account. You may also email Sami@abroadster.org.
 
 We may suspend or terminate access if you violate these Terms, if required by law, or if we discontinue the Service. Sections that by nature should survive (including licenses already granted to content displayed to others, disclaimers, and limitations) will survive termination.`,
   },
@@ -108,11 +115,20 @@ We may suspend or terminate access if you violate these Terms, if required by la
   },
   {
     heading: '16. Changes',
-    body: `We may update these Terms. We will post the updated Terms in the app and revise the effective date. If changes are material, we may provide additional notice. Continued use after changes become effective constitutes acceptance.`,
+    body: `We may update these Terms. We will post the updated Terms in the app and on our website and revise the effective date. If changes are material, we may provide additional notice. Continued use after changes become effective constitutes acceptance.`,
   },
   {
     heading: '17. Contact',
     body: `Questions about these Terms:
-Email: samimoudarres@hotmail.com`,
+Email: Sami@abroadster.org`,
   },
 ];
+
+export function termsOfUsePlainText(): string {
+  return [
+    `${TERMS_OF_USE_TITLE}`,
+    `Effective / Last updated: ${TERMS_OF_USE_EFFECTIVE}`,
+    '',
+    ...TERMS_OF_USE_SECTIONS.flatMap((s) => [s.heading, s.body, '']),
+  ].join('\n');
+}

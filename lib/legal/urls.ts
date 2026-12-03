@@ -9,7 +9,7 @@ const hostedBase =
 export const LEGAL_URLS = {
   termsPath: '/terms',
   privacyPath: '/privacy',
-  supportEmail: 'samimoudarres@hotmail.com',
+  supportEmail: 'Sami@abroadster.org',
   /** Public URLs for App Store / Play listing fields */
   privacyUrl: `${hostedBase}/privacy`,
   termsUrl: `${hostedBase}/terms`,

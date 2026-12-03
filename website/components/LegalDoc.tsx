@@ -23,6 +23,8 @@ export function LegalDoc({
         Effective / Last updated: {effective}
         {' · '}
         <a href={otherHref}>{otherLabel}</a>
+        {' · '}
+        <a href="mailto:Sami@abroadster.org">Sami@abroadster.org</a>
       </p>
       {sections.map((s) => (
         <section key={s.heading} className={styles.section}>
