@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -19,7 +18,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { colors, fonts } from '../../constants/theme';
 import type { PassportCityRank, PassportData } from '../../data/chatTypes';
-import { chatRepo, DEMO_ME_ID, isOwnSender, subscribeChat } from '../../lib/chat/repository';
+import { chatRepo, DEMO_ME_ID, isOwnSender } from '../../lib/chat/repository';
 import {
   getCachedPassport,
   setCachedPassport,
@@ -29,11 +28,11 @@ import { MAPBOX_TOKEN } from '../../lib/mapConfig';
 import { searchPlaces, type PlaceSuggestion } from '../../lib/geocode';
 import { CountryBadge } from '../passport/CountryBadge';
 
-const ROW_H = 46;
-const GAP = 6;
+const ROW_H = 48;
+const GAP = 8;
 const SLOT = ROW_H + GAP;
-const PLACEHOLDER_SLOTS = 5;
-const SPRING = { damping: 22, stiffness: 320, mass: 0.6 };
+const PLACEHOLDER_SLOTS = 4;
+const SPRING = { damping: 26, stiffness: 320, mass: 0.65 };
 
 interface PassportPanelProps {
   userId: string;
@@ -48,44 +47,59 @@ function medalFor(index: number): { name: keyof typeof Ionicons.glyphMap; color:
   return null;
 }
 
-function DraggableCityRow({
+function CityRankRow({
   city,
   index,
   count,
   isOwn,
-  onReorder,
+  onMove,
   onPress,
 }: {
   city: PassportCityRank;
   index: number;
   count: number;
   isOwn: boolean;
-  onReorder: (from: number, to: number) => void;
+  onMove: (from: number, to: number) => void;
   onPress: () => void;
 }) {
   const translateY = useSharedValue(0);
   const z = useSharedValue(0);
-  const startIndex = useRef(index);
+  const indexSv = useSharedValue(index);
+  const countSv = useSharedValue(count);
   const medal = medalFor(index);
 
+  useEffect(() => {
+    indexSv.value = index;
+    countSv.value = count;
+    translateY.value = 0;
+    z.value = 0;
+  }, [index, count, indexSv, countSv, translateY, z]);
+
+  const commitMove = useCallback(
+    (from: number, to: number) => {
+      if (from !== to) onMove(from, to);
+    },
+    [onMove],
+  );
+
   const pan = Gesture.Pan()
-    .activateAfterLongPress(180)
     .enabled(isOwn)
+    .activateAfterLongPress(140)
+    .activeOffsetY([-3, 3])
+    .failOffsetX([-18, 18])
     .onBegin(() => {
-      startIndex.current = index;
-      z.value = 10;
+      z.value = 40;
     })
     .onUpdate((e) => {
       translateY.value = e.translationY;
     })
     .onEnd((e) => {
+      const from = indexSv.value;
       const delta = Math.round(e.translationY / SLOT);
-      const to = Math.max(0, Math.min(count - 1, startIndex.current + delta));
+      const to = Math.max(0, Math.min(countSv.value - 1, from + delta));
       translateY.value = withSpring(0, SPRING);
       z.value = 0;
-      if (to !== startIndex.current) {
-        runOnJS(onReorder)(startIndex.current, to);
-      }
+      if (to !== from) runOnJS(commitMove)(from, to);
     })
     .onFinalize(() => {
       translateY.value = withSpring(0, SPRING);
@@ -99,9 +113,9 @@ function DraggableCityRow({
   }));
 
   return (
-    <GestureDetector gesture={pan}>
-      <Animated.View style={[styles.cityRow, animStyle]}>
-        <Pressable style={styles.cityPill} onPress={onPress}>
+    <Animated.View style={[styles.cityRow, animStyle]}>
+      <View style={styles.cityPill}>
+        <Pressable style={styles.cityMain} onPress={onPress}>
           {medal ? (
             <Ionicons name={medal.name} size={16} color={medal.color} />
           ) : (
@@ -110,37 +124,43 @@ function DraggableCityRow({
           <Text style={styles.cityName} numberOfLines={1}>
             {city.cityName}
           </Text>
-          {isOwn ? (
-            <View style={styles.rankActions}>
-              <Pressable
-                hitSlop={8}
-                disabled={index === 0}
-                onPress={() => {
-                  if (index > 0) onReorder(index, index - 1);
-                }}
-                style={[styles.chevBtn, index === 0 && styles.chevBtnOff]}
-              >
-                <Ionicons name="chevron-up" size={16} color={colors.programBlue} />
-              </Pressable>
-              <Pressable
-                hitSlop={8}
-                disabled={index >= count - 1}
-                onPress={() => {
-                  if (index < count - 1) onReorder(index, index + 1);
-                }}
-                style={[
-                  styles.chevBtn,
-                  index >= count - 1 && styles.chevBtnOff,
-                ]}
-              >
-                <Ionicons name="chevron-down" size={16} color={colors.programBlue} />
-              </Pressable>
-              <Ionicons name="menu" size={14} color={colors.textMuted} />
-            </View>
-          ) : null}
         </Pressable>
-      </Animated.View>
-    </GestureDetector>
+        {isOwn ? (
+          <View style={styles.rankActions}>
+            <Pressable
+              hitSlop={12}
+              disabled={index === 0}
+              onPress={() => {
+                if (index > 0) onMove(index, index - 1);
+              }}
+              style={[styles.chevBtn, index === 0 && styles.chevBtnOff]}
+              accessibilityLabel="Move city up"
+            >
+              <Ionicons name="chevron-up" size={16} color={colors.programBlue} />
+            </Pressable>
+            <Pressable
+              hitSlop={12}
+              disabled={index >= count - 1}
+              onPress={() => {
+                if (index < count - 1) onMove(index, index + 1);
+              }}
+              style={[
+                styles.chevBtn,
+                index >= count - 1 && styles.chevBtnOff,
+              ]}
+              accessibilityLabel="Move city down"
+            >
+              <Ionicons name="chevron-down" size={16} color={colors.programBlue} />
+            </Pressable>
+            <GestureDetector gesture={pan}>
+              <View style={styles.dragHandle} accessibilityLabel="Hold and drag to reorder">
+                <Ionicons name="menu" size={18} color={colors.textMuted} />
+              </View>
+            </GestureDetector>
+          </View>
+        ) : null}
+      </View>
+    </Animated.View>
   );
 }
 
@@ -149,8 +169,10 @@ export function PassportPanel({
   width,
   onOpenTrip,
 }: PassportPanelProps) {
-  const [data, setData] = useState<PassportData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<PassportData | null>(
+    () => getCachedPassport(userId) ?? null,
+  );
+  const [loading, setLoading] = useState(!getCachedPassport(userId));
   const [meId, setMeId] = useState(DEMO_ME_ID);
   const [adding, setAdding] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
@@ -164,46 +186,57 @@ export function PassportPanel({
   const cities = data?.cities ?? [];
   const citiesRef = useRef(cities);
   citiesRef.current = cities;
-  const load = useCallback(async (opts?: { silent?: boolean }) => {
-    const silent = Boolean(opts?.silent);
-    const cached = getCachedPassport(userId);
-    if (cached) {
-      setData(cached);
-      if (!silent) setLoading(false);
-    } else if (!silent) {
-      setLoading(true);
-    }
-    try {
-      const me = await chatRepo.getMe();
-      setMeId(me.id);
-      if (me.id === userId) {
-        try {
-          await chatRepo.syncPassportTripCities();
-        } catch {
-          // migration may not be applied yet
-        }
-      }
-      const passport = await chatRepo.getPassport(userId);
-      setCachedPassport(userId, passport);
-      setData(passport);
-    } finally {
-      setLoading(false);
-    }
-  }, [userId]);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingIds = useRef<string[] | null>(null);
+  const syncedTripsOnce = useRef(false);
+
+  const persistOrder = useCallback((ids: string[]) => {
+    pendingIds.current = ids;
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => {
+      const toSave = pendingIds.current;
+      pendingIds.current = null;
+      if (!toSave?.length) return;
+      void chatRepo.reorderPassportCities(toSave).catch(() => {
+        // Keep optimistic UI; user can retry by moving again.
+      });
+    }, 280);
+  }, []);
 
   useEffect(() => {
-    const cached = getCachedPassport(userId);
-    if (cached) {
-      setData(cached);
-      setLoading(false);
-      void load({ silent: true });
-    } else {
-      void load();
-    }
-    return subscribeChat(() => {
-      void load({ silent: true });
-    });
-  }, [load, userId]);
+    let cancelled = false;
+    (async () => {
+      try {
+        const me = await chatRepo.getMe();
+        if (cancelled) return;
+        setMeId(me.id);
+
+        // Trip sync at most once per mount, and never while ranking — silent.
+        if (me.id === userId && !syncedTripsOnce.current) {
+          syncedTripsOnce.current = true;
+          void chatRepo.syncPassportTripCities().catch(() => {});
+        }
+
+        const passport = await chatRepo.getPassport(userId);
+        if (cancelled) return;
+        // Don't clobber a newer local reorder that landed while fetching.
+        if (pendingIds.current) return;
+        setCachedPassport(userId, passport);
+        setData(passport);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+      // Flush pending save on unmount
+      if (pendingIds.current?.length) {
+        void chatRepo.reorderPassportCities(pendingIds.current).catch(() => {});
+        pendingIds.current = null;
+      }
+    };
+  }, [userId]);
 
   useEffect(() => {
     if (!adding) return;
@@ -250,23 +283,27 @@ export function PassportPanel({
     return [...unlocked, ...locked];
   }, [unlockedKeys]);
 
-  const onReorder = useCallback(
+  const onMove = useCallback(
     (from: number, to: number) => {
       if (from === to || !isOwn) return;
       const current = citiesRef.current;
+      if (from < 0 || from >= current.length || to < 0 || to >= current.length) {
+        return;
+      }
       const next = [...current];
       const [item] = next.splice(from, 1);
-      next.splice(Math.min(to, next.length), 0, item);
+      if (!item) return;
+      next.splice(to, 0, item);
       const reordered = next.map((c, i) => ({ ...c, sortOrder: i }));
       citiesRef.current = reordered;
-      setData((d) => (d ? { ...d, cities: reordered } : d));
-      void chatRepo
-        .reorderPassportCities(reordered.map((c) => c.id))
-        .catch(() => {
-          void load({ silent: true });
-        });
+      setData((d) => {
+        const nextData = d ? { ...d, cities: reordered } : d;
+        if (nextData) setCachedPassport(userId, nextData);
+        return nextData;
+      });
+      persistOrder(reordered.map((c) => c.id));
     },
-    [isOwn, load],
+    [isOwn, userId, persistOrder],
   );
 
   const onAddPlace = async (place: PlaceSuggestion) => {
@@ -280,7 +317,9 @@ export function PassportPanel({
       setAdding(false);
       setQuery('');
       setHits([]);
-      await load();
+      const passport = await chatRepo.getPassport(userId);
+      setCachedPassport(userId, passport);
+      setData(passport);
     } catch {
       // keep sheet open
     }
@@ -296,14 +335,11 @@ export function PassportPanel({
 
   const badgeColW = (leftW - 8) / 2;
 
+  // No nested ScrollViews — parent profile FlatList owns scrolling (avoids
+  // drag/glitch wars that wiped the UI).
   return (
     <View style={[styles.root, { width }]}>
-      <ScrollView
-        style={{ width: leftW }}
-        contentContainerStyle={styles.badgeGrid}
-        showsVerticalScrollIndicator={false}
-        nestedScrollEnabled
-      >
+      <View style={{ width: leftW }}>
         <Text style={styles.colLabel}>Stamps</Text>
         <View style={styles.badgeWrap}>
           {sortedBadges.map((c) => {
@@ -324,130 +360,124 @@ export function PassportPanel({
             );
           })}
         </View>
-      </ScrollView>
+      </View>
 
       <View style={[styles.rightCol, { width: rightW }]}>
         <Text style={styles.colLabel}>Cities ranking</Text>
         {isOwn ? (
           <Text style={styles.rankHint}>
-            Drag to reorder, or tap ↑ ↓. Changes save automatically.
+            Tap ↑ ↓, or hold ≡ and drag. Saves automatically.
           </Text>
         ) : null}
-        <ScrollView
-          showsVerticalScrollIndicator={false}
-          nestedScrollEnabled
-          contentContainerStyle={{ paddingBottom: 16 }}
-        >
-          {cities.map((city, i) => (
-            <DraggableCityRow
-              key={city.id}
-              city={city}
-              index={i}
-              count={cities.length}
-              isOwn={isOwn}
-              onReorder={onReorder}
-              onPress={() => {
-                if (city.tripId) onOpenTrip?.(city.tripId);
-              }}
-            />
-          ))}
-          {Array.from({ length: PLACEHOLDER_SLOTS }).map((_, i) => (
-            <View key={`ph-${i}`} style={styles.placeholderPill} />
-          ))}
+        {cities.map((city, i) => (
+          <CityRankRow
+            key={city.id}
+            city={city}
+            index={i}
+            count={cities.length}
+            isOwn={isOwn}
+            onMove={onMove}
+            onPress={() => {
+              if (city.tripId) onOpenTrip?.(city.tripId);
+            }}
+          />
+        ))}
+        {Array.from({ length: PLACEHOLDER_SLOTS }).map((_, i) => (
+          <View key={`ph-${i}`} style={styles.placeholderPill} />
+        ))}
 
-          {isOwn ? (
-            adding ? (
-              <View style={styles.addBox}>
-                <View style={styles.searchRow}>
-                  <Ionicons name="search" size={16} color={colors.programBlue} />
-                  <TextInput
-                    style={styles.searchInput}
-                    placeholder="Search a city…"
-                    placeholderTextColor={colors.textMuted}
-                    value={query}
-                    onChangeText={setQuery}
-                    autoFocus
-                  />
-                  {searching ? (
-                    <ActivityIndicator size="small" color={colors.openJoin} />
-                  ) : (
-                    <Pressable onPress={() => setAdding(false)} hitSlop={8}>
-                      <Ionicons name="close" size={18} color={colors.textMuted} />
+        {isOwn ? (
+          adding ? (
+            <View style={styles.addBox}>
+              <View style={styles.searchRow}>
+                <Ionicons name="search" size={16} color={colors.programBlue} />
+                <TextInput
+                  style={styles.searchInput}
+                  placeholder="Search a city…"
+                  placeholderTextColor={colors.textMuted}
+                  value={query}
+                  onChangeText={setQuery}
+                  autoFocus
+                />
+                {searching ? (
+                  <ActivityIndicator size="small" color={colors.openJoin} />
+                ) : (
+                  <Pressable onPress={() => setAdding(false)} hitSlop={8}>
+                    <Ionicons name="close" size={18} color={colors.textMuted} />
+                  </Pressable>
+                )}
+              </View>
+              {hits.map((h) => (
+                <Pressable
+                  key={h.id}
+                  style={styles.hitRow}
+                  onPress={() => void onAddPlace(h)}
+                >
+                  <Ionicons name="location" size={14} color={colors.openJoin} />
+                  <Text style={styles.hitText} numberOfLines={1}>
+                    {h.cityName}
+                    {h.countryName ? `, ${h.countryName}` : ''}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : (
+            <View style={styles.addRowWrap}>
+              {infoOpen ? (
+                <View style={styles.infoPop}>
+                  <View style={styles.infoPopHeader}>
+                    <Text style={styles.infoPopTitle}>Cities ranking</Text>
+                    <Pressable
+                      onPress={() => setInfoOpen(false)}
+                      hitSlop={8}
+                      accessibilityLabel="Close"
+                    >
+                      <Ionicons
+                        name="close"
+                        size={16}
+                        color={colors.textMuted}
+                      />
                     </Pressable>
-                  )}
-                </View>
-                {hits.map((h) => (
-                  <Pressable
-                    key={h.id}
-                    style={styles.hitRow}
-                    onPress={() => void onAddPlace(h)}
-                  >
-                    <Ionicons name="location" size={14} color={colors.openJoin} />
-                    <Text style={styles.hitText} numberOfLines={1}>
-                      {h.cityName}
-                      {h.countryName ? `, ${h.countryName}` : ''}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-            ) : (
-              <View style={styles.addRowWrap}>
-                {infoOpen ? (
-                  <View style={styles.infoPop}>
-                    <View style={styles.infoPopHeader}>
-                      <Text style={styles.infoPopTitle}>Cities ranking</Text>
-                      <Pressable
-                        onPress={() => setInfoOpen(false)}
-                        hitSlop={8}
-                        accessibilityLabel="Close"
-                      >
-                        <Ionicons
-                          name="close"
-                          size={16}
-                          color={colors.textMuted}
-                        />
-                      </Pressable>
-                    </View>
-                    <Text style={styles.infoPopBody}>
-                      Cities from trips you’ve locked in show up here
-                      automatically — your host city is always included. Add more
-                      manually, then drag or use ↑ ↓ to rank them.
-                    </Text>
-                    <View style={styles.infoPopArrow} />
                   </View>
-                ) : null}
-                <View style={styles.addRow}>
-                  <Pressable
-                    style={styles.addBtn}
-                    onPress={() => {
-                      setInfoOpen(false);
-                      setAdding(true);
-                    }}
-                  >
-                    <Ionicons name="add" size={18} color={colors.white} />
-                    <Text style={styles.addBtnText}>Add city manually</Text>
-                  </Pressable>
-                  <Pressable
-                    style={[styles.infoBtn, infoOpen && styles.infoBtnActive]}
-                    hitSlop={8}
-                    onPress={() => setInfoOpen((v) => !v)}
-                    accessibilityLabel="How cities ranking works"
-                  >
-                    <Ionicons
-                      name={
-                        infoOpen
-                          ? 'information-circle'
-                          : 'information-circle-outline'
-                      }
-                      size={22}
-                      color={colors.programBlue}
-                    />
-                  </Pressable>
+                  <Text style={styles.infoPopBody}>
+                    Cities from locked-in trips show up here — your host city is
+                    always included. Add more, then rank with ↑ ↓ or hold ≡ and
+                    drag.
+                  </Text>
+                  <View style={styles.infoPopArrow} />
                 </View>
+              ) : null}
+              <View style={styles.addRow}>
+                <Pressable
+                  style={styles.addBtn}
+                  onPress={() => {
+                    setInfoOpen(false);
+                    setAdding(true);
+                  }}
+                >
+                  <Ionicons name="add" size={18} color={colors.white} />
+                  <Text style={styles.addBtnText}>Add city manually</Text>
+                </Pressable>
+                <Pressable
+                  style={[styles.infoBtn, infoOpen && styles.infoBtnActive]}
+                  hitSlop={8}
+                  onPress={() => setInfoOpen((v) => !v)}
+                  accessibilityLabel="How cities ranking works"
+                >
+                  <Ionicons
+                    name={
+                      infoOpen
+                        ? 'information-circle'
+                        : 'information-circle-outline'
+                    }
+                    size={22}
+                    color={colors.programBlue}
+                  />
+                </Pressable>
               </View>
-            )
-          ) : null}
-        </ScrollView>
+            </View>
+          )
+        ) : null}
       </View>
     </View>
   );
@@ -459,7 +489,9 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: 8,
     paddingTop: 8,
+    paddingBottom: 32,
     minHeight: 360,
+    alignItems: 'flex-start',
   },
   colLabel: {
     fontFamily: fonts.extraBold,
@@ -478,7 +510,6 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     paddingHorizontal: 4,
   },
-  badgeGrid: { paddingBottom: 24 },
   badgeWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -504,15 +535,23 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   cityPill: {
-    height: 40,
-    borderRadius: 20,
+    height: 42,
+    borderRadius: 21,
     backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: 'rgba(23,88,100,0.12)',
     flexDirection: 'row',
     alignItems: 'center',
+    paddingLeft: 10,
+    paddingRight: 4,
+    gap: 4,
+  },
+  cityMain: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 10,
+    minWidth: 0,
   },
   rankNum: {
     fontFamily: fonts.bold,
@@ -533,22 +572,28 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   chevBtn: {
-    width: 22,
-    height: 22,
+    width: 28,
+    height: 28,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 11,
+    borderRadius: 14,
     backgroundColor: colors.brandMint,
   },
   chevBtnOff: { opacity: 0.35 },
+  dragHandle: {
+    width: 32,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   placeholderPill: {
-    height: 40,
-    borderRadius: 20,
+    height: 42,
+    borderRadius: 21,
     borderWidth: 1.5,
     borderStyle: 'dashed',
     borderColor: '#D5DCE8',
     backgroundColor: 'rgba(247,250,255,0.8)',
-    marginBottom: 6,
+    marginBottom: GAP,
   },
   addRowWrap: {
     marginTop: 8,
@@ -596,11 +641,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingTop: 10,
     paddingBottom: 12,
-    shadowColor: colors.brandTeal,
-    shadowOpacity: 0.12,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 4,
   },
   infoPopHeader: {
     flexDirection: 'row',

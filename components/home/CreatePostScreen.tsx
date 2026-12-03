@@ -648,41 +648,57 @@ export function CreatePostScreen({
                     const w = pickerWidth > 0 ? pickerWidth : previewW;
                     const h = Math.min(w / frameAspect, w * 1.75);
                     return (
-                      <ScrollView
-                        horizontal
-                        pagingEnabled
-                        decelerationRate="fast"
-                        snapToInterval={w}
-                        snapToAlignment="start"
-                        disableIntervalMomentum
-                        showsHorizontalScrollIndicator={false}
-                        style={{ width: w, height: h, alignSelf: 'stretch' }}
+                      <View
+                        style={{
+                          width: w,
+                          height: h,
+                          overflow: 'hidden',
+                          alignSelf: 'stretch',
+                          backgroundColor: colors.white,
+                        }}
                       >
-                        {selectedPhotos.map((uri, i) => (
-                          <View
-                            key={`cprev-${i}`}
-                            style={{
-                              width: w,
-                              height: h,
-                              overflow: 'hidden',
-                              backgroundColor: '#000',
-                            }}
-                          >
-                            <Image
-                              source={feedImageSource(uri as any)}
-                              style={StyleSheet.absoluteFill}
-                              resizeMode="cover"
-                            />
-                            {selectedPhotos.length > 1 ? (
-                              <View style={styles.countPill}>
-                                <Text style={styles.countText}>
-                                  {i + 1}/{selectedPhotos.length}
-                                </Text>
-                              </View>
-                            ) : null}
-                          </View>
-                        ))}
-                      </ScrollView>
+                        <ScrollView
+                          horizontal
+                          pagingEnabled
+                          decelerationRate="fast"
+                          snapToInterval={w}
+                          snapToAlignment="start"
+                          disableIntervalMomentum
+                          showsHorizontalScrollIndicator={false}
+                          style={{
+                            width: w,
+                            height: Platform.OS === 'web' ? h + 24 : h,
+                            ...(Platform.OS === 'web'
+                              ? { scrollbarWidth: 'none' as const }
+                              : null),
+                          }}
+                        >
+                          {selectedPhotos.map((uri, i) => (
+                            <View
+                              key={`cprev-${i}`}
+                              style={{
+                                width: w,
+                                height: h,
+                                overflow: 'hidden',
+                                backgroundColor: colors.white,
+                              }}
+                            >
+                              <Image
+                                source={feedImageSource(uri as any)}
+                                style={StyleSheet.absoluteFill}
+                                resizeMode="cover"
+                              />
+                              {selectedPhotos.length > 1 ? (
+                                <View style={styles.countPill}>
+                                  <Text style={styles.countText}>
+                                    {i + 1}/{selectedPhotos.length}
+                                  </Text>
+                                </View>
+                              ) : null}
+                            </View>
+                          ))}
+                        </ScrollView>
+                      </View>
                     );
                   })()
                 ) : (
@@ -807,35 +823,50 @@ export function CreatePostScreen({
                 const h = Math.min(w / frameAspect, w * 1.75);
                 return (
                   <View style={{ width: w, alignSelf: 'center' }}>
-                    <ScrollView
-                      horizontal
-                      pagingEnabled
-                      decelerationRate="fast"
-                      snapToInterval={w}
-                      snapToAlignment="start"
-                      disableIntervalMomentum
-                      showsHorizontalScrollIndicator={false}
-                      style={{ width: w, height: h }}
+                    <View
+                      style={{
+                        width: w,
+                        height: h,
+                        overflow: 'hidden',
+                        backgroundColor: colors.white,
+                      }}
                     >
-                      {selectedPhotos.map((uri, i) => (
-                        <View
-                          key={`d-${i}`}
-                          style={{
-                            width: w,
-                            height: h,
-                            overflow: 'hidden',
-                            backgroundColor: '#000',
-                          }}
-                        >
-                          <CarouselCroppedImage
-                            uri={uri}
-                            crop={crops[i] ?? DEFAULT_CROP}
-                            width={w}
-                            height={h}
-                          />
-                        </View>
-                      ))}
-                    </ScrollView>
+                      <ScrollView
+                        horizontal
+                        pagingEnabled
+                        decelerationRate="fast"
+                        snapToInterval={w}
+                        snapToAlignment="start"
+                        disableIntervalMomentum
+                        showsHorizontalScrollIndicator={false}
+                        style={{
+                          width: w,
+                          height: Platform.OS === 'web' ? h + 24 : h,
+                          ...(Platform.OS === 'web'
+                            ? { scrollbarWidth: 'none' as const }
+                            : null),
+                        }}
+                      >
+                        {selectedPhotos.map((uri, i) => (
+                          <View
+                            key={`d-${i}`}
+                            style={{
+                              width: w,
+                              height: h,
+                              overflow: 'hidden',
+                              backgroundColor: colors.white,
+                            }}
+                          >
+                            <CarouselCroppedImage
+                              uri={uri}
+                              crop={crops[i] ?? DEFAULT_CROP}
+                              width={w}
+                              height={h}
+                            />
+                          </View>
+                        ))}
+                      </ScrollView>
+                    </View>
                   </View>
                 );
               })()
@@ -1462,7 +1493,7 @@ const styles = StyleSheet.create({
   carouselSlide: {
     borderRadius: 0,
     overflow: 'hidden',
-    backgroundColor: '#111',
+    backgroundColor: colors.white,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1479,7 +1510,7 @@ const styles = StyleSheet.create({
     marginHorizontal: 0,
     borderRadius: 0,
     overflow: 'hidden',
-    backgroundColor: '#111',
+    backgroundColor: colors.white,
   },
   carouselHero: { width: '100%', height: 200 },
   carouselEmpty: {

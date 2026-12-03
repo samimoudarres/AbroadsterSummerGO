@@ -1,15 +1,16 @@
 /**
  * Abroadster Privacy Policy
  * Effective: August 3, 2026
- * Last updated: August 21, 2026
+ * Last updated: October 14, 2026
  *
  * Written to reflect the data Abroadster actually collects and processes
- * (accounts, profile, location, photos, chat, trips, notifications via Supabase).
+ * (accounts, profile, location, photos, chat, trips, notifications via Supabase,
+ * and Meta App Events for advertising measurement when permitted).
  */
 
 export const PRIVACY_POLICY_TITLE = 'Privacy Policy';
 
-export const PRIVACY_POLICY_EFFECTIVE = 'August 21, 2026';
+export const PRIVACY_POLICY_EFFECTIVE = 'October 14, 2026';
 
 export const PRIVACY_POLICY_SECTIONS: Array<{ heading: string; body: string }> = [
   {
@@ -55,7 +56,12 @@ D. Photos and camera
 • We do not access your full camera roll in the background.
 
 E. Information from service providers
-• We use infrastructure providers (for example authentication, database, file storage, maps, and analytics/diagnostics as configured) that process data on our behalf to operate the Service.`,
+• We use infrastructure providers (for example authentication, database, file storage, maps, and analytics/diagnostics as configured) that process data on our behalf to operate the Service.
+
+F. Advertising measurement (Meta and TikTok)
+• If you use the iOS app, we may use the Meta (Facebook) App Events SDK and the TikTok App Events SDK to measure app installs and key in-app actions (such as completing registration, selecting a study-abroad program, connecting with a friend, or creating a trip) for App Promotion campaigns.
+• On iOS, we request App Tracking Transparency permission before collecting the Identifier for Advertisers (IDFA). If you decline, you can still use Abroadster; we do not enable advertiser ID collection without permission.
+• We do not send your email, phone number, or name to Meta or TikTok for Advanced Matching. We do not sell your personal information.`,
   },
   {
     heading: '4. How we use information',
@@ -66,6 +72,7 @@ E. Information from service providers
 • Personalize experiences such as school community membership based on the schools you select.
 • Maintain safety, prevent fraud and abuse, enforce our Terms, and comply with law.
 • Improve reliability and performance (including diagnosing crashes and fixing bugs).
+• Measure advertising performance and optimize Meta and TikTok App Promotion campaigns (with your ATT choice on iOS).
 • Communicate with you about the Service, security alerts, and (with consent where required) product updates.
 
 We do not sell your personal information for money. We do not use your content to train third-party foundation models.`,
@@ -76,6 +83,7 @@ We do not sell your personal information for money. We do not use your content t
 
 • Other users: profile details and content you post or send (including messages to recipients, trip membership, feed posts, and map presence according to your privacy settings) are visible to other users of the Service as designed. Upcoming trip details are limited to destination city and dates for mutual friends; hotel/flight logistics are not collected. Trip album photos can be limited to trip members when the album is set to private.
 • Service providers: vendors that host, store, authenticate, deliver media, provide maps, or send push notifications, under obligations to process data for us (for example our cloud database/auth/storage provider and map providers). These providers process data to operate Abroadster and are not permitted to sell your personal information.
+• Advertising partners: Meta and TikTok receive app event signals used for install attribution and campaign measurement as described in section 3F. Device advertising identifiers are shared with those partners only when you allow tracking on iOS.
 • Legal & safety: when we believe disclosure is required by law, valid legal process, or to protect the rights, safety, or property of Abroadster, our users, or the public.
 • Business transfers: if we are involved in a merger, acquisition, financing, or sale of assets, information may be transferred as part of that transaction, subject to this Policy or successor protections.
 
@@ -116,7 +124,7 @@ No method of transmission or storage is 100% secure. You are responsible for kee
 You can:
 • Edit profile information in the app.
 • Manage map location privacy in Settings (precise, approximate city-area, or hide pin).
-• Manage camera, photos, and notification permissions in device settings.
+• Manage camera, photos, notification, and App Tracking Transparency permissions in device settings.
 • Control trip album photo visibility for albums you manage (members-only vs visible on profiles as designed).
 • Block users, and report users, posts, or album photos from in-app menus.
 • Delete your account in Settings, or email samimoudarres@hotmail.com.
@@ -129,7 +137,7 @@ We will not discriminate against you for exercising privacy rights. We may need 
   },
   {
     heading: '12. Third-party links and SDKs',
-    body: `The Service may use third-party maps, fonts, authentication, storage, and similar SDKs. Those providers have their own privacy practices. We encourage you to review their policies. This Policy covers information processed by Abroadster in connection with the Service.`,
+    body: `The Service may use third-party maps, fonts, authentication, storage, Meta App Events and TikTok App Events (for advertising measurement), and similar SDKs. Those providers have their own privacy practices (including Meta’s and TikTok’s privacy policies). We encourage you to review their policies. This Policy covers information processed by Abroadster in connection with the Service.`,
   },
   {
     heading: '13. Changes',

@@ -1,6 +1,5 @@
 import React, { useEffect } from 'react';
 import {
-  Image,
   Pressable,
   StyleSheet,
   Text,
@@ -23,6 +22,7 @@ import {
 import { feedImageSource } from '../../../lib/feed/feedPhotos';
 import { getImageAspectSync } from '../../../lib/feed/imageAspect';
 import { colors } from '../../../constants/theme';
+import { CachedImage, cachedImageStyles } from '../../common/CachedImage';
 
 type SlotPhoto = string | number | null | undefined;
 
@@ -181,7 +181,7 @@ function SlotImage({
       <GestureDetector gesture={composed}>
         <Animated.View style={[styles.imgWrap, { width: sw, height: sh }]}>
           <Animated.Image
-            source={feedImageSource(photo as any, 'full')}
+            source={feedImageSource(photo as any, 'full') as any}
             style={animStyle}
             resizeMode="cover"
           />
@@ -191,18 +191,39 @@ function SlotImage({
   }
 
   const src = feedImageSource(photo as any, 'feed');
-  const cropStyle =
-    scale <= 1.001 && Math.abs(ox) < 0.001 && Math.abs(oy) < 0.001
-      ? { width: sw, height: sh }
-      : {
-          width: imgW,
-          height: imgH,
-          transform: [{ translateX: tx }, { translateY: ty }],
-        };
+  // CachedImage accepts module id | uri string | { uri }; normalize RN sources.
+  const cachedSrc =
+    typeof src === 'number'
+      ? src
+      : typeof src === 'string'
+        ? src
+        : src && typeof src === 'object' && 'uri' in src && src.uri
+          ? { uri: String(src.uri) }
+          : null;
+  // Default crop: fill the slot edge-to-edge. Non-default crops use the
+  // oversized cover bitmap + pan offsets (same math as interactive crop).
+  const useFill =
+    scale <= 1.001 && Math.abs(ox) < 0.001 && Math.abs(oy) < 0.001;
+  const cropStyle = useFill
+    ? cachedImageStyles.fill
+    : {
+        position: 'absolute' as const,
+        width: imgW,
+        height: imgH,
+        left: (sw - imgW) / 2,
+        top: (sh - imgH) / 2,
+        transform: [{ translateX: tx }, { translateY: ty }],
+      };
 
   return (
     <View style={[styles.imgWrap, { width: sw, height: sh, overflow: 'hidden' }]}>
-      <Image source={src} style={cropStyle} resizeMode="cover" />
+      <CachedImage
+        source={cachedSrc}
+        style={cropStyle}
+        resizeMode="cover"
+        priority="high"
+        transition={100}
+      />
     </View>
   );
 }
@@ -227,7 +248,10 @@ export function CollageCanvas({
   if (!layout || width <= 0) {
     return (
       <View
-        style={[{ width, height: height ?? width, backgroundColor: '#111' }, style]}
+        style={[
+          { width, height: height ?? width, backgroundColor: colors.white },
+          style,
+        ]}
       />
     );
   }
@@ -236,7 +260,7 @@ export function CollageCanvas({
   return (
     <View
       style={[
-        { width, height: h, backgroundColor: '#111', overflow: 'hidden' },
+        { width, height: h, backgroundColor: colors.white, overflow: 'hidden' },
         style,
       ]}
     >
@@ -328,12 +352,12 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#1a1a1a',
+    backgroundColor: colors.white,
   },
   imgWrap: {
     overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'center',
+    // Do not center-shrink children — images must edge-fill the slot.
+    backgroundColor: colors.brandCream,
   },
   placeholder: {
     ...StyleSheet.absoluteFill,

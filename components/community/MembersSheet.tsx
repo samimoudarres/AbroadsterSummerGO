@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -31,30 +32,39 @@ export function MembersSheet({
 }: MembersSheetProps) {
   const [members, setMembers] = useState<ChatProfile[]>([]);
   const [friendMap, setFriendMap] = useState<Record<string, boolean>>({});
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [meId, setMeId] = useState('');
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     if (!visible) return;
     let cancelled = false;
     (async () => {
-      const me = await chatRepo.getMe();
-      let list: ChatProfile[] = [];
-      if (memberIds) {
-        const profiles = await Promise.all(memberIds.map((id) => chatRepo.getProfile(id)));
-        list = profiles.filter(Boolean) as ChatProfile[];
-      } else if (communityId) {
-        list = await chatRepo.getCommunityMembers(communityId);
-      }
-      const flags: Record<string, boolean> = {};
-      await Promise.all(
-        list.map(async (u) => {
-          flags[u.id] = await chatRepo.isFriend(u.id);
-        }),
-      );
-      if (!cancelled) {
-        setMeId(me.id);
-        setMembers(list);
-        setFriendMap(flags);
+      setLoading(true);
+      try {
+        const me = await chatRepo.getMe();
+        let list: ChatProfile[] = [];
+        if (memberIds) {
+          const profiles = await Promise.all(
+            memberIds.map((id) => chatRepo.getProfile(id)),
+          );
+          list = profiles.filter(Boolean) as ChatProfile[];
+        } else if (communityId) {
+          list = await chatRepo.getCommunityMembers(communityId);
+        }
+        const flags: Record<string, boolean> = {};
+        await Promise.all(
+          list.map(async (u) => {
+            flags[u.id] = await chatRepo.isFriend(u.id);
+          }),
+        );
+        if (!cancelled) {
+          setMeId(me.id);
+          setMembers(list);
+          setFriendMap(flags);
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
       }
     })();
     return () => {
@@ -64,56 +74,86 @@ export function MembersSheet({
 
   if (!visible) return null;
 
+  const countLabel =
+    !loading && members.length > 0 ? ` · ${members.length}` : '';
+
   return (
     <View style={styles.overlay}>
       <Pressable style={styles.backdrop} onPress={onClose} />
       <View style={styles.sheet}>
         <View style={styles.handle} />
         <View style={styles.titleRow}>
-          <Text style={styles.title}>{title}</Text>
-          <Pressable onPress={onClose}>
+          <Text style={styles.title} numberOfLines={1}>
+            {title}
+            {countLabel}
+          </Text>
+          <Pressable onPress={onClose} hitSlop={10}>
             <Ionicons name="close" size={22} color={colors.textMuted} />
           </Pressable>
         </View>
-        <ScrollView style={{ maxHeight: 420 }}>
-          {members.map((user) => {
-            const isMe = isOwnSender(user.id, meId);
-            const isFriend = friendMap[user.id];
-            return (
-              <View key={user.id} style={styles.row}>
-                <Pressable
-                  style={styles.userHit}
-                  onPress={() => onSelectUser(user)}
-                >
-                  <Avatar source={user.avatar} size={44} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.name}>{user.fullName}</Text>
-                    <Text style={styles.meta}>
-                      {user.homeUniversity} · {user.studyAbroadProgram}
-                    </Text>
-                  </View>
-                </Pressable>
-                {!isMe ? (
-                  isFriend ? (
-                    <View style={styles.friendBtn}>
-                      <Text style={styles.friendText}>Friend</Text>
-                    </View>
-                  ) : (
+        {loading ? (
+          <View style={styles.loading}>
+            <ActivityIndicator color={colors.brandTeal} />
+          </View>
+        ) : (
+          <ScrollView style={{ maxHeight: 420 }}>
+            {members.length === 0 ? (
+              <Text style={styles.empty}>No members yet.</Text>
+            ) : (
+              members.map((user) => {
+                const isMe = isOwnSender(user.id, meId);
+                const isFriend = Boolean(friendMap[user.id]);
+                return (
+                  <View key={user.id} style={styles.row}>
                     <Pressable
-                      style={styles.addBtn}
-                      onPress={async () => {
-                        await chatRepo.addFriend(user.id);
-                        setFriendMap((m) => ({ ...m, [user.id]: true }));
-                      }}
+                      style={styles.userHit}
+                      onPress={() => onSelectUser(user)}
                     >
-                      <Text style={styles.addText}>+Add</Text>
+                      <Avatar
+                        source={user.avatar}
+                        name={user.fullName}
+                        size={44}
+                      />
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={styles.name} numberOfLines={1}>
+                          {user.fullName}
+                          {isMe ? ' (you)' : ''}
+                        </Text>
+                        <Text style={styles.meta} numberOfLines={1}>
+                          {[user.homeUniversity, user.studyAbroadProgram]
+                            .filter(Boolean)
+                            .join(' · ') || 'Abroadster'}
+                        </Text>
+                      </View>
                     </Pressable>
-                  )
-                ) : null}
-              </View>
-            );
-          })}
-        </ScrollView>
+                    {!isMe && !isFriend ? (
+                      <Pressable
+                        style={styles.addBtn}
+                        disabled={busyId === user.id}
+                        onPress={() => {
+                          void (async () => {
+                            setBusyId(user.id);
+                            try {
+                              await chatRepo.addFriend(user.id);
+                              setFriendMap((m) => ({
+                                ...m,
+                                [user.id]: true,
+                              }));
+                            } finally {
+                              setBusyId(null);
+                            }
+                          })();
+                        }}
+                      >
+                        <Text style={styles.addText}>Add friend</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                );
+              })
+            )}
+          </ScrollView>
+        )}
       </View>
     </View>
   );
@@ -150,8 +190,21 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 8,
+    gap: 12,
   },
-  title: { fontFamily: fonts.extraBold, fontSize: 18 },
+  title: { flex: 1, fontFamily: fonts.extraBold, fontSize: 18 },
+  loading: {
+    minHeight: 120,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  empty: {
+    fontFamily: fonts.regular,
+    fontSize: 14,
+    color: colors.textMuted,
+    textAlign: 'center',
+    paddingVertical: 28,
+  },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -159,20 +212,13 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   userHit: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
-  name: { fontFamily: fonts.bold, fontSize: 15 },
+  name: { fontFamily: fonts.bold, fontSize: 15, color: colors.black },
   meta: { fontSize: 12, color: colors.textMuted, marginTop: 2 },
   addBtn: {
     backgroundColor: colors.programBlue,
-    borderRadius: 14,
-    paddingHorizontal: 14,
+    borderRadius: 999,
+    paddingHorizontal: 12,
     paddingVertical: 8,
   },
-  addText: { color: colors.white, fontFamily: fonts.bold, fontSize: 13 },
-  friendBtn: {
-    backgroundColor: '#E8E8E8',
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-  },
-  friendText: { color: colors.textMuted, fontFamily: fonts.bold, fontSize: 13 },
+  addText: { color: colors.white, fontFamily: fonts.bold, fontSize: 12 },
 });

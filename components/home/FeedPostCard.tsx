@@ -17,7 +17,7 @@ import { colors, fonts } from '../../constants/theme';
 import type { ChatProfile, FeedPost } from '../../data/chatTypes';
 import { feedImageSource } from '../../lib/feed/feedPhotos';
 import { storageDisplayUrl } from '../../lib/images/displayUrl';
-import { getImageAspect, getImageAspectSync } from '../../lib/feed/imageAspect';
+import { getImageAspectSync } from '../../lib/feed/imageAspect';
 import { formatPostDate, timeAgo } from '../../lib/feed/timeAgo';
 import type { CollageLayoutId } from '../../lib/feed/collageLayouts';
 import { DEFAULT_CROP, layoutById } from '../../lib/feed/collageLayouts';
@@ -35,7 +35,6 @@ import { Ionicons } from '@expo/vector-icons';
 const SCREEN_H = Dimensions.get('window').height;
 /** Cap single-photo / carousel media so posts aren't wall-tall. */
 const MEDIA_H_MAX = Math.min(Math.round(SCREEN_H * 0.52), 440);
-const MEDIA_H_MIN = 220;
 
 interface FeedPostCardProps {
   post: FeedPost;
@@ -89,6 +88,8 @@ export function FeedPostCard({
   const [firstAspect, setFirstAspect] = useState(() => {
     const uri = photos[0];
     if (uri == null) return 1;
+    // Sync cache only — never Image.getSize here (that re-downloads the
+    // full photo and races expo-image, which made feed tiles hang on cream).
     const sync = getImageAspectSync(uri);
     return sync > 0 ? sync : 1;
   });
@@ -99,16 +100,8 @@ export function FeedPostCard({
   useEffect(() => {
     const uri = photos[0];
     if (uri == null || isCollage) return;
-    let cancelled = false;
     const sync = getImageAspectSync(uri);
-    if (sync > 0 && sync !== 1) setFirstAspect(sync);
-    void getImageAspect(uri).then((a) => {
-      if (cancelled || !(a > 0)) return;
-      setFirstAspect(a);
-    });
-    return () => {
-      cancelled = true;
-    };
+    if (sync > 0 && sync !== firstAspect) setFirstAspect(sync);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [photos[0], post.id, isCollage]);
 
@@ -150,17 +143,14 @@ export function FeedPostCard({
     : null;
   const slideW = pageW > 0 ? pageW : 0;
   // Collages keep layout aspect. Carousel matches first photo, then crops others to fill.
+  // Match first photo aspect. Avoid MEDIA_H_MIN — forcing a taller frame than
+  // the bitmap left a thin black letterbox under wide carousels on web.
+  const clampedAspect = Math.max(0.55, Math.min(1.91, firstAspect || 1));
   const mediaH =
     isCollage && collageLayout && slideW > 0
       ? Math.round(slideW / collageLayout.aspect)
       : slideW > 0
-        ? Math.min(
-            MEDIA_H_MAX,
-            Math.max(
-              MEDIA_H_MIN,
-              Math.round(slideW / Math.max(0.55, Math.min(1.91, firstAspect))),
-            ),
-          )
+        ? Math.min(MEDIA_H_MAX, Math.round(slideW / clampedAspect))
         : MEDIA_H_MAX;
 
   // Instagram-style: named lead + (stampCount - 1) others (includes you when stamped)
@@ -442,61 +432,81 @@ export function FeedPostCard({
               />
             </Pressable>
           ) : (
-            <ScrollView
-              key={`carousel-${post.id}-${slideW}-${mediaH}`}
-              horizontal
-              pagingEnabled
-              nestedScrollEnabled
-              showsHorizontalScrollIndicator={false}
-              onScroll={onScroll}
-              scrollEventThrottle={16}
-              decelerationRate="fast"
-              bounces={false}
-              style={{ width: slideW, height: mediaH }}
-              contentContainerStyle={{
-                width: slideW * Math.max(photos.length, 1),
+            <View
+              style={{
+                width: slideW,
                 height: mediaH,
+                overflow: 'hidden',
+                backgroundColor: colors.brandCream,
               }}
             >
-              {photos.map((uri, i) => {
-                const near = Math.abs(i - index) <= 1;
-                return (
-                <Pressable
-                  key={`${post.id}-${i}`}
-                  onPress={onPhotoPress}
-                  style={{
-                    width: slideW,
-                    height: mediaH,
-                    overflow: 'hidden',
-                    backgroundColor: '#000',
-                  }}
-                >
-                  {near ? (
-                    <CollageCanvas
-                      layoutId="single"
-                      photos={[uri]}
-                      crops={[post.photoCrops?.[i] ?? DEFAULT_CROP]}
-                      width={slideW}
-                      height={mediaH}
-                      showPlaceholders={false}
-                      style={{ backgroundColor: '#000' }}
-                    />
-                  ) : (
-                    <View
-                      style={{
-                        width: slideW,
-                        height: mediaH,
-                        backgroundColor: '#000',
-                      }}
-                    />
-                  )}
-                </Pressable>
-                );
-              })}
-            </ScrollView>
+              <ScrollView
+                key={`carousel-${post.id}-${slideW}-${mediaH}`}
+                horizontal
+                pagingEnabled
+                nestedScrollEnabled
+                showsHorizontalScrollIndicator={false}
+                onScroll={onScroll}
+                scrollEventThrottle={16}
+                decelerationRate="fast"
+                bounces={false}
+                style={{
+                  width: slideW,
+                  // Web: taller than clip so scrollbar gutter stays off-screen.
+                  height: Platform.OS === 'web' ? mediaH + 24 : mediaH,
+                  ...(Platform.OS === 'web'
+                    ? { scrollbarWidth: 'none' as const }
+                    : null),
+                }}
+                contentContainerStyle={{
+                  width: slideW * Math.max(photos.length, 1),
+                  height: mediaH,
+                }}
+              >
+                {photos.map((uri, i) => {
+                  const near = Math.abs(i - index) <= 1;
+                  return (
+                  <Pressable
+                    key={`${post.id}-${i}`}
+                    onPress={onPhotoPress}
+                    style={{
+                      width: slideW,
+                      height: mediaH,
+                      overflow: 'hidden',
+                      backgroundColor: colors.brandCream,
+                    }}
+                  >
+                    {near ? (
+                      <CollageCanvas
+                        layoutId="single"
+                        photos={[uri]}
+                        crops={[post.photoCrops?.[i] ?? DEFAULT_CROP]}
+                        width={slideW}
+                        height={mediaH}
+                        showPlaceholders={false}
+                        style={{
+                          backgroundColor: colors.brandCream,
+                          width: slideW,
+                          height: mediaH,
+                        }}
+                      />
+                    ) : (
+                      <View
+                        style={{
+                          width: slideW,
+                          height: mediaH,
+                          backgroundColor: colors.brandCream,
+                        }}
+                      />
+                    )}
+                  </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
           )
         ) : (
-          <View style={{ height: mediaH, backgroundColor: '#111' }} />
+          <View style={{ height: mediaH, backgroundColor: colors.brandCream }} />
         )}
         {!isCollage && photos.length > 1 ? (
           <View style={styles.countPill}>
@@ -726,7 +736,7 @@ const styles = StyleSheet.create({
   menuDanger: { color: '#C0392B' },
   media: {
     width: '100%',
-    backgroundColor: '#000',
+    backgroundColor: colors.white,
     overflow: 'hidden',
   },
   countPill: {

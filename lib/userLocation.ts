@@ -8,11 +8,29 @@ export const CITY_CENTERS: Record<
   paris: { latitude: 48.8566, longitude: 2.3522, label: 'Paris, France' },
   london: { latitude: 51.5074, longitude: -0.1278, label: 'London, UK' },
   barcelona: { latitude: 41.3874, longitude: 2.1686, label: 'Barcelona, Spain' },
-  florence: { latitude: 43.7696, longitude: 11.2558, label: 'Florence, Italy' },
+  // Slightly offset from NYU Florence campus (43.7696, 11.2558) so city-only
+  // pins don't sit under the NYU logo before program-ring spread runs.
+  florence: { latitude: 43.7725, longitude: 11.2535, label: 'Florence, Italy' },
   rome: { latitude: 41.9028, longitude: 12.4964, label: 'Rome, Italy' },
   prague: { latitude: 50.0755, longitude: 14.4378, label: 'Prague, Czechia' },
   amsterdam: { latitude: 52.3676, longitude: 4.9041, label: 'Amsterdam, Netherlands' },
   berlin: { latitude: 52.52, longitude: 13.405, label: 'Berlin, Germany' },
+  madrid: { latitude: 40.4168, longitude: -3.7038, label: 'Madrid, Spain' },
+  milan: { latitude: 45.4642, longitude: 9.19, label: 'Milan, Italy' },
+  valencia: { latitude: 39.4699, longitude: -0.3763, label: 'Valencia, Spain' },
+  alicante: { latitude: 38.3452, longitude: -0.481, label: 'Alicante, Spain' },
+  seville: { latitude: 37.3891, longitude: -5.9845, label: 'Seville, Spain' },
+  sevilla: { latitude: 37.3891, longitude: -5.9845, label: 'Seville, Spain' },
+  copenhagen: { latitude: 55.6761, longitude: 12.5683, label: 'Copenhagen, Denmark' },
+  dublin: { latitude: 53.3498, longitude: -6.2603, label: 'Dublin, Ireland' },
+  lisbon: { latitude: 38.7223, longitude: -9.1393, label: 'Lisbon, Portugal' },
+  vienna: { latitude: 48.2082, longitude: 16.3738, label: 'Vienna, Austria' },
+  athens: { latitude: 37.9838, longitude: 23.7275, label: 'Athens, Greece' },
+  modena: { latitude: 44.6471, longitude: 10.9252, label: 'Modena, Italy' },
+  urbino: { latitude: 43.7262, longitude: 12.6366, label: 'Urbino, Italy' },
+  bologna: { latitude: 44.4949, longitude: 11.3426, label: 'Bologna, Italy' },
+  venice: { latitude: 45.4408, longitude: 12.3155, label: 'Venice, Italy' },
+  munich: { latitude: 48.1351, longitude: 11.582, label: 'Munich, Germany' },
 };
 
 export function lookupCityCenter(cityName: string) {
@@ -114,8 +132,9 @@ export function resolveMapLocation(
     Number.isFinite(user.liveLatitude) &&
     Number.isFinite(user.liveLongitude);
 
-  // Device GPS always wins over host-city / program pins (including school filters).
-  if (hasLiveGps) {
+  // Live GPS only when the profile opted into exact sharing (friends map).
+  // City/discovery pins must never jump to a precise live point.
+  if (hasLiveGps && user.locationPrivacy === 'exact') {
     return {
       latitude: user.liveLatitude as number,
       longitude: user.liveLongitude as number,

@@ -1,6 +1,6 @@
 import 'react-native-gesture-handler';
-import React, { Component, type ErrorInfo, type ReactNode } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import React, { Component, useEffect, type ErrorInfo, type ReactNode } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 import { Stack } from 'expo-router';
 import {
   useFonts,
@@ -8,11 +8,15 @@ import {
   NunitoSans_700Bold,
   NunitoSans_800ExtraBold,
 } from '@expo-google-fonts/nunito-sans';
+import { PlayfairDisplay_700Bold } from '@expo-google-fonts/playfair-display/700Bold';
+import { SpaceMono_700Bold } from '@expo-google-fonts/space-mono/700Bold';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { PhoneShell } from '../components/layout/PhoneShell';
+import { BrandBootScreen } from '../components/common/BrandBootScreen';
 import { AuthProvider } from '../lib/auth/AuthContext';
-import { BRAND_TEAL } from '../constants/theme';
+import { initMetaSdkEarly } from '../lib/analytics/metaAppEvents';
+import { initTikTokSdkEarly } from '../lib/analytics/tiktokAppEvents';
 
 class RootErrorBoundary extends Component<
   { children: ReactNode },
@@ -49,14 +53,26 @@ export default function RootLayout() {
     NunitoSans_400Regular,
     NunitoSans_700Bold,
     NunitoSans_800ExtraBold,
+    PlayfairDisplay_700Bold,
+    SpaceMono_700Bold,
   });
 
+  // Register ad SDKs at cold start (ATT prompt happens later after sign-in).
+  // Also capture notification-open intents before lazy AppShell mounts.
+  // Production builds also check EAS Update so JS hotfixes can ship OTA.
+  useEffect(() => {
+    void initMetaSdkEarly();
+    void initTikTokSdkEarly();
+    void import('../lib/push/notificationOpen')
+      .then((m) => m.bootstrapNotificationOpens())
+      .catch(() => {});
+    void import('../lib/updates/checkForOta')
+      .then((m) => m.checkForOta())
+      .catch(() => {});
+  }, []);
+
   if (!loaded) {
-    return (
-      <View style={styles.boot}>
-        <ActivityIndicator color={BRAND_TEAL} />
-      </View>
-    );
+    return <BrandBootScreen />;
   }
 
   return (
@@ -74,12 +90,6 @@ export default function RootLayout() {
 }
 
 const styles = StyleSheet.create({
-  boot: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#fff',
-  },
   errorWrap: {
     flex: 1,
     alignItems: 'center',

@@ -58,6 +58,9 @@ import { ReportUserSheet } from './ReportUserSheet';
 import { FriendsListSheet } from './FriendsListSheet';
 import { useBottomNavClearance } from '../../lib/layout/safeArea';
 import { LegalDocumentModal } from '../legal/LegalDocumentModal';
+import { AboutYouProfilePill } from '../friendFinder/AboutYouProfilePill';
+import type { AboutYouPost } from '../../lib/friendFinder/types';
+import { TourTarget } from '../onboarding/TourTarget';
 
 const GRID_GAP = 2;
 const GRID_COLS = 2;
@@ -80,6 +83,12 @@ interface ProfileModalProps {
   overlayBottom?: number;
   /** Product tour: switch to stamps / passport tab. */
   forcePassportTab?: boolean;
+  /** Product tour: keep posts tab so About You pill stays in view. */
+  forcePostsTab?: boolean;
+  /** Open Friend Finder About You studio (self only). */
+  onOpenAboutYouStudio?: () => void;
+  /** Open someone's About You post / Friend Finder feed entry. */
+  onOpenAboutYouPost?: (post: AboutYouPost) => void;
 }
 
 function schoolAccent(label: string, fallback: string): string {
@@ -134,6 +143,9 @@ export function ProfileModal({
   onEditPost,
   overlayBottom,
   forcePassportTab = false,
+  forcePostsTab = false,
+  onOpenAboutYouStudio,
+  onOpenAboutYouPost,
 }: ProfileModalProps) {
   const [tab, setTab] = useState<'posts' | 'passport'>('posts');
   const [posts, setPosts] = useState<FeedPost[]>([]);
@@ -155,7 +167,9 @@ export function ProfileModal({
   const [editPanel, setEditPanel] = useState<'profile' | 'password'>('profile');
   const [legalDoc, setLegalDoc] = useState<'terms' | 'privacy' | null>(null);
   const [gridWidth, setGridWidth] = useState(PHONE_WIDTH);
-  const [loadingProfile, setLoadingProfile] = useState(false);
+  // Start true so remount never flashes "No posts yet" before the first fetch.
+  const [loadingProfile, setLoadingProfile] = useState(true);
+  const [postsResolved, setPostsResolved] = useState(false);
   const [explorerTrips, setExplorerTrips] = useState<
     {
       status: 'upcoming' | 'planning';
@@ -195,28 +209,36 @@ export function ProfileModal({
       setProfiles,
     });
     loadedUserIdRef.current = userId;
+    setPostsResolved(true);
     return true;
   }, []);
 
   const load = useCallback(async (userId: string, opts?: { silent?: boolean }) => {
     const silent = Boolean(opts?.silent);
     const hadCache = Boolean(getCachedProfile(userId));
-    if (!silent && !hadCache) setLoadingProfile(true);
+    if (!silent && !hadCache) {
+      setLoadingProfile(true);
+      setPostsResolved(false);
+    }
     const gen = ++loadGenRef.current;
     const finish = (bundle: ReturnType<typeof getCachedProfile> | null) => {
       if (gen !== loadGenRef.current) return;
       if (bundle) {
-        applyBundle(bundle, {
-          setPosts,
-          setAlbums,
-          setChatProfile,
-          setFriendsCount,
-          setIsFriend,
-          setTripNotify,
-          setProfiles,
-        });
+        // Silent refresh: never blank out an existing post grid.
+        setPosts((prev) =>
+          silent && prev.length > 0 && bundle.posts.length === 0
+            ? prev
+            : bundle.posts,
+        );
+        setAlbums(bundle.albums);
+        setChatProfile(bundle.chatProfile);
+        setFriendsCount(bundle.friendsCount);
+        setIsFriend(bundle.isFriend);
+        setTripNotify(bundle.tripNotify);
+        setProfiles((prev) => ({ ...prev, ...bundle.profiles }));
         loadedUserIdRef.current = userId;
       }
+      setPostsResolved(true);
       setLoadingProfile(false);
     };
     try {
@@ -224,31 +246,32 @@ export function ProfileModal({
         if (gen === loadGenRef.current) setMeId(me.id);
       }).catch(() => {});
 
-      const bundle = await Promise.race([
-        fetchProfileBundle(userId),
-        new Promise<Awaited<ReturnType<typeof fetchProfileBundle>>>((resolve) =>
-          setTimeout(() => resolve(getCachedProfile(userId) ?? null), 6000),
-        ),
-      ]);
+      // Kick passport warm in parallel so city rankings are ready on tab switch.
+      void import('../../lib/profile/profileCache').then(async (m) => {
+        if (m.getCachedPassport(userId)) return;
+        try {
+          const passport = await chatRepo.getPassport(userId);
+          m.setCachedPassport(userId, passport);
+        } catch {
+          // optional
+        }
+      });
+
+      const bundle = await fetchProfileBundle(userId);
       if (gen !== loadGenRef.current) return;
       if (bundle) setCachedProfile(userId, bundle);
       finish(bundle ?? getCachedProfile(userId) ?? null);
 
       const enriched = await awaitProfileEnrichment(userId);
       if (gen !== loadGenRef.current || !enriched) return;
-      applyBundle(enriched, {
-        setPosts,
-        setAlbums,
-        setChatProfile,
-        setFriendsCount,
-        setIsFriend,
-        setTripNotify,
-        setProfiles,
-      });
+      finish(enriched);
     } catch {
       finish(getCachedProfile(userId) ?? null);
     } finally {
-      if (gen === loadGenRef.current) setLoadingProfile(false);
+      if (gen === loadGenRef.current) {
+        setPostsResolved(true);
+        setLoadingProfile(false);
+      }
     }
   }, []);
 
@@ -259,15 +282,30 @@ export function ProfileModal({
     const fromCache = hydrateFromCache(user.id);
 
     if (!sameUser && !fromCache) {
+      // Hard reset so the previous person's avatar/schools/posts never leak.
+      loadGenRef.current += 1;
       setTab('posts');
       setViewerIndex(null);
       setScoreInfoOpen(false);
       setPosts([]);
       setAlbums([]);
+      setChatProfile(null);
+      setProfiles({});
+      setFriendsCount(0);
+      setIsFriend(false);
+      setTripNotify(false);
+      setExplorerTrips([]);
       setLoadingProfile(true);
+      setPostsResolved(false);
+      loadedUserIdRef.current = null;
+    } else if (!sameUser && fromCache) {
+      setExplorerTrips([]);
+      setLoadingProfile(false);
+      setPostsResolved(true);
     } else {
       // Revisit or warm cache — keep UI, refresh quietly
       setLoadingProfile(false);
+      setPostsResolved(true);
     }
 
     void load(user.id, { silent: sameUser || fromCache });
@@ -278,20 +316,38 @@ export function ProfileModal({
           setExplorerTrips(trips);
         }
       })
-      .catch(() => setExplorerTrips([]));
-    return subscribeChat(() => {
-      void load(user.id, { silent: true });
+      .catch(() => {
+        if (loadedUserIdRef.current === user.id || !loadedUserIdRef.current) {
+          setExplorerTrips([]);
+        }
+      });
+    let t: ReturnType<typeof setTimeout> | null = null;
+    const unsub = subscribeChat(() => {
+      // Heavy debounce — passport edits must not thrash the profile grid.
+      if (t) clearTimeout(t);
+      t = setTimeout(() => {
+        void load(user.id, { silent: true });
+      }, 1600);
     });
+    return () => {
+      if (t) clearTimeout(t);
+      unsub();
+    };
   }, [visible, user?.id, load, hydrateFromCache]);
 
   useEffect(() => {
-    if (!visible || !forcePassportTab) return;
+    if (!visible) return;
+    if (forcePostsTab) {
+      setTab('posts');
+      return;
+    }
+    if (!forcePassportTab) return;
     if (isAbroadsterOfficial(user?.id)) {
       setTab('posts');
       return;
     }
     setTab('passport');
-  }, [visible, forcePassportTab, user?.id]);
+  }, [visible, forcePassportTab, forcePostsTab, user?.id]);
 
   const isSelf = Boolean(user && isOwnSender(user.id, meId));
 
@@ -436,13 +492,17 @@ export function ProfileModal({
 
   const isOfficial = isAbroadsterOfficial(user?.id);
 
+  // Only trust chatProfile once it matches this modal's user — prevents wrong-person flash.
+  const liveProfile =
+    chatProfile && user && chatProfile.id === user.id ? chatProfile : null;
+
   const citiesVisited = useMemo(() => {
     if (isOfficial) return ABROADSTER_OFFICIAL_CITIES;
     if (
-      typeof chatProfile?.citiesVisited === 'number' &&
-      chatProfile.citiesVisited > 0
+      typeof liveProfile?.citiesVisited === 'number' &&
+      liveProfile.citiesVisited > 0
     ) {
-      return chatProfile.citiesVisited;
+      return liveProfile.citiesVisited;
     }
     if (user?.countriesVisited && user.passportBadges?.length) {
       // Prefer explicit cities when available; else derive from posts + trips
@@ -457,50 +517,52 @@ export function ProfileModal({
       if (c) cities.add(c);
     }
     if (cities.size > 0) return cities.size;
-    return user?.countriesVisited ?? chatProfile?.countriesVisited ?? 0;
-  }, [albums, chatProfile, isOfficial, posts, user]);
+    return user?.countriesVisited ?? liveProfile?.countriesVisited ?? 0;
+  }, [albums, liveProfile, isOfficial, posts, user]);
 
-  const bio =
-    chatProfile?.bio ||
-    user?.bio ||
-    '';
+  const bio = liveProfile?.bio || user?.bio || '';
 
   const homeSchool = isOfficial
     ? ''
-    : chatProfile?.homeUniversity || user?.homeUniversity || '';
+    : liveProfile?.homeUniversity || user?.homeUniversity || '';
   const abroadSchool = isOfficial
     ? ''
-    : chatProfile?.studyAbroadProgram || user?.studyAbroadProgram || '';
+    : liveProfile?.studyAbroadProgram || user?.studyAbroadProgram || '';
   const homeAccent = schoolAccent(
     homeSchool,
-    chatProfile?.homeAccent || '#9D9D9D',
+    liveProfile?.homeAccent || '#9D9D9D',
   );
   const abroadAccent = schoolAccent(
     abroadSchool,
-    chatProfile?.abroadAccent || '#9B51E0',
+    liveProfile?.abroadAccent || '#9B51E0',
   );
   const homeVisual = resolveSchoolVisual({ name: homeSchool });
   const abroadVisual = resolveSchoolVisual({ name: abroadSchool });
+  const semesterLabel = (
+    liveProfile?.semester ||
+    user?.semester ||
+    ''
+  ).trim();
   const clientExplorerScore = computeExplorerScoreMiles({
     homeUniversity: homeSchool,
     studyAbroadProgram: abroadSchool,
-    hostCity: chatProfile?.hostCity || user?.hostCity,
-    hostCountry: chatProfile?.hostCountry || user?.hostCountry,
+    hostCity: liveProfile?.hostCity || user?.hostCity,
+    hostCountry: liveProfile?.hostCountry || user?.hostCountry,
     trips: explorerTrips,
   });
+  // Prefer the larger of DB miles vs live client recompute so stale 0s don't stick.
+  const storedMiles = Math.max(
+    0,
+    Number(liveProfile?.explorerScoreMiles ?? 0) || 0,
+  );
   const explorerScore = Math.max(
     0,
-    Math.round(
-      Math.max(
-        chatProfile?.explorerScoreMiles ?? 0,
-        clientExplorerScore,
-      ),
-    ),
+    Math.round(Math.max(storedMiles, clientExplorerScore)),
   );
 
   const displayName = isOfficial
     ? 'Abroadster'
-    : user?.fullName || chatProfile?.fullName || 'User';
+    : user?.fullName || liveProfile?.fullName || 'User';
 
   if (!visible || !user) return null;
 
@@ -508,7 +570,9 @@ export function ProfileModal({
     <>
           <View style={styles.header}>
             <Avatar
-              source={chatProfile?.avatar ?? user.avatar}
+              key={user.id}
+              source={user.avatar || liveProfile?.avatar}
+              name={displayName}
               size={86}
               style={styles.avatar}
             />
@@ -517,7 +581,10 @@ export function ProfileModal({
               <Stat
                 value={String(friendsCount)}
                 label="friends"
-                onPress={() => setFriendsOpen(true)}
+                onPress={() => {
+                  if (!user?.id) return;
+                  setFriendsOpen(true);
+                }}
               />
               <Stat
                 value={String(citiesVisited)}
@@ -539,6 +606,17 @@ export function ProfileModal({
                 >
                   <Ionicons name="school" size={12} color={colors.openJoin} />
                   <Text style={styles.verifiedText}>Student</Text>
+                </View>
+              ) : null}
+              {!isOfficial && semesterLabel ? (
+                <View
+                  style={styles.semesterPill}
+                  accessibilityLabel={`Studying abroad ${semesterLabel}`}
+                >
+                  <Ionicons name="calendar-outline" size={12} color="#5C5C5C" />
+                  <Text style={styles.semesterValue} numberOfLines={1}>
+                    {semesterLabel}
+                  </Text>
                 </View>
               ) : null}
               {!isOfficial ? (
@@ -651,6 +729,21 @@ export function ProfileModal({
                 </Pressable>
               </View>
             ) : null}
+            {!isOfficial && user ? (
+              <TourTarget id="profile.aboutYou" pad={6} style={{ alignSelf: 'stretch' }}>
+                <AboutYouProfilePill
+                  userId={user.id}
+                  firstName={
+                    liveProfile?.firstName ||
+                    user.firstName ||
+                    'them'
+                  }
+                  isSelf={!!isSelf}
+                  onCreate={() => onOpenAboutYouStudio?.()}
+                  onOpen={(p) => onOpenAboutYouPost?.(p)}
+                />
+              </TourTarget>
+            ) : null}
           </View>
 
           {albums.length > 0 && !isOfficial ? (
@@ -688,22 +781,26 @@ export function ProfileModal({
             </View>
           ) : (
           <View style={styles.tabs}>
-            <Pressable style={styles.tab} onPress={() => goTab('posts')}>
-              <Ionicons
-                name="grid-outline"
-                size={24}
-                color={tab === 'posts' ? colors.black : colors.textMuted}
-              />
-              {tab === 'posts' && <View style={styles.tabUnderline} />}
-            </Pressable>
-            <Pressable style={styles.tab} onPress={() => goTab('passport')}>
-              <Ionicons
-                name="globe-outline"
-                size={24}
-                color={tab === 'passport' ? colors.black : colors.textMuted}
-              />
-              {tab === 'passport' && <View style={styles.tabUnderline} />}
-            </Pressable>
+            <View style={styles.tabFlex}>
+              <Pressable style={styles.tab} onPress={() => goTab('posts')}>
+                <Ionicons
+                  name="grid-outline"
+                  size={24}
+                  color={tab === 'posts' ? colors.black : colors.textMuted}
+                />
+                {tab === 'posts' && <View style={styles.tabUnderline} />}
+              </Pressable>
+            </View>
+            <TourTarget id="profile.stampsTab" pad={4} style={styles.tabFlex}>
+              <Pressable style={styles.tab} onPress={() => goTab('passport')}>
+                <Ionicons
+                  name="globe-outline"
+                  size={24}
+                  color={tab === 'passport' ? colors.black : colors.textMuted}
+                />
+                {tab === 'passport' && <View style={styles.tabUnderline} />}
+              </Pressable>
+            </TourTarget>
           </View>
           )}
     </>
@@ -773,10 +870,9 @@ export function ProfileModal({
           }
           ListEmptyComponent={
             tab === 'posts' ? (
-              loadingProfile && posts.length === 0 ? (
+              !postsResolved ? (
                 <View style={styles.postsLoading}>
                   <ActivityIndicator color={colors.brandTeal} />
-                  <Text style={styles.emptyPosts}>Loading posts…</Text>
                 </View>
               ) : (
                 <Text style={styles.emptyPosts}>No posts yet</Text>
@@ -1015,6 +1111,7 @@ function Stat({
       <Pressable
         style={styles.stat}
         onPress={onPress}
+        hitSlop={10}
         accessibilityRole="button"
         accessibilityLabel={`${value} ${label}`}
       >
@@ -1163,6 +1260,24 @@ const styles = StyleSheet.create({
     borderColor: '#C8C8C8',
     backgroundColor: '#F3F3F3',
   },
+  semesterPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 3,
+    paddingHorizontal: 8,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#C8C8C8',
+    backgroundColor: '#F3F3F3',
+    maxWidth: 140,
+  },
+  semesterValue: {
+    fontFamily: fonts.bold,
+    fontSize: 11,
+    color: '#5C5C5C',
+    flexShrink: 1,
+  },
   scorePillActive: {
     backgroundColor: '#E8E8E8',
     borderColor: '#B0B0B0',
@@ -1286,10 +1401,15 @@ const styles = StyleSheet.create({
     borderTopColor: '#DBDBDB',
     marginTop: 8,
   },
+  tabFlex: {
+    flex: 1,
+  },
   tab: {
     flex: 1,
     alignItems: 'center',
+    justifyContent: 'center',
     paddingVertical: 10,
+    minHeight: 44,
   },
   tabUnderline: {
     position: 'absolute',

@@ -69,13 +69,17 @@ export async function loadGalleryAssets(): Promise<GalleryAsset[]> {
 export async function pickExtraFromLibrary(
   selectionLimit = 10,
 ): Promise<GalleryAsset[]> {
-  const ok = await requestGalleryPermission();
-  if (!ok) return [];
+  // ImagePicker permission only — skip MediaLibrary round-trip (faster return).
+  if (Platform.OS !== 'web') {
+    const lib = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (lib.status !== 'granted') return [];
+  }
   const result = await ImagePicker.launchImageLibraryAsync({
     mediaTypes: ['images'],
     allowsMultipleSelection: true,
     selectionLimit,
-    quality: 0.9,
+    // Lower encode quality → much faster handoff from the system picker.
+    quality: 0.55,
     exif: false,
   });
   if (result.canceled || !result.assets?.length) return [];

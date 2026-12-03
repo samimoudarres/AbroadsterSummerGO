@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -9,8 +10,8 @@ import {
   Text,
   TextInput,
   View,
-  Keyboard,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useAuth } from '../../lib/auth/AuthContext';
@@ -30,6 +31,8 @@ import { resolveSchoolVisual } from '../../lib/schools/catalog';
 import { toImageSource } from '../../lib/images';
 import { BRAND_TEAL, colors, fonts } from '../../constants/theme';
 import { SchoolPicker } from '../schools/SchoolPicker';
+import { searchPlaces, type PlaceSuggestion } from '../../lib/geocode';
+import { MAPBOX_TOKEN } from '../../lib/mapConfig';
 import { AuthStepHeader } from './AuthStepHeader';
 import { BirthdayPicker, defaultBirthday } from './BirthdayPicker';
 import { ensureAgeAllowedForSocial } from '../../lib/auth/ageAssurance';
@@ -40,16 +43,19 @@ import {
   type LegalDocKind,
 } from '../legal/LegalDocumentModal';
 
-const STEPS: SignupStep[] = [
-  'name',
-  'contact',
-  'password',
-  'birthday',
-  'homeSchool',
-  'abroadProgram',
-  'terms',
-  'photo',
-];
+function stepsForDraft(d: SignupDraft): SignupStep[] {
+  const steps: SignupStep[] = [
+    'name',
+    'contact',
+    'password',
+    'birthday',
+    'homeSchool',
+    'abroadProgram',
+  ];
+  if (!d.abroadProgramFromCatalog) steps.push('abroadCity');
+  steps.push('terms', 'photo');
+  return steps;
+}
 
 interface SignupFlowProps {
   onBackToWelcome: () => void;
@@ -64,6 +70,9 @@ export function SignupFlow({ onBackToWelcome }: SignupFlowProps) {
   const [showPw, setShowPw] = useState(false);
   const [legalDoc, setLegalDoc] = useState<LegalDocKind | null>(null);
   const [cropUri, setCropUri] = useState<string | null>(null);
+  const [cityHits, setCityHits] = useState<PlaceSuggestion[]>([]);
+  const [citySearching, setCitySearching] = useState(false);
+  const [cityQuery, setCityQuery] = useState('');
 
   const [draft, setDraft] = useState<SignupDraft>({
     firstName: '',
@@ -77,6 +86,9 @@ export function SignupFlow({ onBackToWelcome }: SignupFlowProps) {
     studyAbroadProgram: '',
     hostCity: '',
     hostCountry: '',
+    hostLatitude: null,
+    hostLongitude: null,
+    abroadProgramFromCatalog: false,
     avatarUri: null,
     agreedToTerms: false,
   });
@@ -97,7 +109,8 @@ export function SignupFlow({ onBackToWelcome }: SignupFlowProps) {
     })();
   }, []);
 
-  const stepIndex = STEPS.indexOf(step);
+  const STEPS = stepsForDraft(draft);
+  const stepIndex = Math.max(0, STEPS.indexOf(step));
   const progress = (stepIndex + 1) / STEPS.length;
   const previewMiles = useMemo(
     () =>
@@ -107,6 +120,8 @@ export function SignupFlow({ onBackToWelcome }: SignupFlowProps) {
             studyAbroadProgram: draft.studyAbroadProgram,
             hostCity: draft.hostCity,
             hostCountry: draft.hostCountry,
+            hostLatitude: draft.hostLatitude,
+            hostLongitude: draft.hostLongitude,
             trips: [],
           })
         : 0,
@@ -115,8 +130,37 @@ export function SignupFlow({ onBackToWelcome }: SignupFlowProps) {
       draft.studyAbroadProgram,
       draft.hostCity,
       draft.hostCountry,
+      draft.hostLatitude,
+      draft.hostLongitude,
     ],
   );
+
+  useEffect(() => {
+    const q = cityQuery.trim();
+    if (step !== 'abroadCity' || q.length < 2) {
+      setCityHits([]);
+      setCitySearching(false);
+      return;
+    }
+    let cancelled = false;
+    setCitySearching(true);
+    const t = setTimeout(() => {
+      void searchPlaces(q, MAPBOX_TOKEN)
+        .then((hits) => {
+          if (!cancelled) setCityHits(hits.slice(0, 8));
+        })
+        .catch(() => {
+          if (!cancelled) setCityHits([]);
+        })
+        .finally(() => {
+          if (!cancelled) setCitySearching(false);
+        });
+    }, 220);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [cityQuery, step]);
 
   const patch = (p: Partial<SignupDraft>) =>
     setDraft((d) => ({ ...d, ...p }));
@@ -199,6 +243,28 @@ export function SignupFlow({ onBackToWelcome }: SignupFlowProps) {
         setError('Search and select your study abroad school or program.');
         return;
       }
+      try {
+        const { logStudyAbroadProgramSelected } = await import(
+          '../../lib/analytics/conversionEvents'
+        );
+        logStudyAbroadProgramSelected(draft.studyAbroadProgram);
+      } catch {
+        // analytics must never block signup
+      }
+      if (draft.abroadProgramFromCatalog) {
+        setStep('terms');
+      } else {
+        setCityQuery(draft.hostCity || '');
+        setStep('abroadCity');
+      }
+      return;
+    }
+    if (step === 'abroadCity') {
+      if (!draft.hostCity.trim() || draft.hostLatitude == null || draft.hostLongitude == null) {
+        setError('Search and select your study abroad city.');
+        return;
+      }
+      // Custom program is persisted after account creation (needs auth).
       setStep('terms');
       return;
     }
@@ -268,17 +334,43 @@ export function SignupFlow({ onBackToWelcome }: SignupFlowProps) {
     setError(null);
   };
 
+  const insets = useSafeAreaInsets();
+  const scrollRef = useRef<ScrollView>(null);
+  /** Keep password fields at the top — iOS otherwise scrolls confirm into view and hides the first box. */
+  const keepPasswordFieldsInView = () => {
+    if (step !== 'password') return;
+    requestAnimationFrame(() => {
+      scrollRef.current?.scrollTo({ y: 0, animated: false });
+    });
+    // Second pass after keyboard animation settles (confirm focus often fights us).
+    setTimeout(() => {
+      if (step !== 'password') return;
+      scrollRef.current?.scrollTo({ y: 0, animated: true });
+    }, 80);
+  };
+
   return (
     <>
-    <KeyboardAvoidingView
-      style={s.root}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
+    <View style={s.root}>
+      {/* Header outside KAV so keyboard only lifts the form + Next, not the logo bar. */}
       <AuthStepHeader onBack={goBack} progress={progress} />
-      <ScrollView
+      <KeyboardAvoidingView
         style={{ flex: 1 }}
-        contentContainerStyle={[s.stepBody, { paddingBottom: 16 }]}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        keyboardVerticalOffset={0}
+      >
+      <ScrollView
+        ref={scrollRef}
+        style={{ flex: 1 }}
+        contentContainerStyle={{
+          paddingHorizontal: 24,
+          paddingTop: 12,
+          paddingBottom: step === 'password' ? 8 : 16,
+          flexGrow: 0,
+        }}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive"
+        automaticallyAdjustKeyboardInsets={false}
       >
         {step === 'name' ? (
           <>
@@ -370,8 +462,8 @@ export function SignupFlow({ onBackToWelcome }: SignupFlowProps) {
 
         {step === 'password' ? (
           <>
-            <Text style={s.title}>Create a password</Text>
-            <Text style={s.subtitle}>
+            <Text style={[s.title, { marginBottom: 6 }]}>Create a password</Text>
+            <Text style={[s.subtitle, { marginBottom: 16 }]}>
               At least 6 letters or numbers. You'll use this to log in.
             </Text>
             <Text style={s.label}>Password</Text>
@@ -383,6 +475,9 @@ export function SignupFlow({ onBackToWelcome }: SignupFlowProps) {
                 secureTextEntry={!showPw}
                 placeholder="Password"
                 placeholderTextColor={colors.textMuted}
+                returnKeyType="next"
+                blurOnSubmit={false}
+                onFocus={keepPasswordFieldsInView}
               />
               <Pressable
                 onPress={() => setShowPw((v) => !v)}
@@ -403,9 +498,11 @@ export function SignupFlow({ onBackToWelcome }: SignupFlowProps) {
               secureTextEntry={!showPw}
               placeholder="Confirm password"
               placeholderTextColor={colors.textMuted}
+              returnKeyType="done"
+              onFocus={keepPasswordFieldsInView}
             />
             <Pressable
-              style={s.row}
+              style={[s.row, { marginBottom: 8 }]}
               onPress={() => patch({ rememberLogin: !draft.rememberLogin })}
             >
               <Ionicons
@@ -482,11 +579,15 @@ export function SignupFlow({ onBackToWelcome }: SignupFlowProps) {
                 mode="institutions"
                 usOnly
                 showMemberCount
+                allowCustomInstitution
                 homeUnisForCount={homeUnis}
                 placeholder="Search UT Austin, NYU, UCLA…"
                 onSelect={(r) => {
                   if (r.kind === 'institution') {
                     patch({ homeUniversity: r.item.name });
+                    setError(null);
+                  } else if (r.kind === 'custom') {
+                    patch({ homeUniversity: r.name });
                     setError(null);
                   }
                 }}
@@ -540,6 +641,9 @@ export function SignupFlow({ onBackToWelcome }: SignupFlowProps) {
                       studyAbroadProgram: '',
                       hostCity: '',
                       hostCountry: '',
+                      hostLatitude: null,
+                      hostLongitude: null,
+                      abroadProgramFromCatalog: false,
                     })
                   }
                 >
@@ -550,27 +654,120 @@ export function SignupFlow({ onBackToWelcome }: SignupFlowProps) {
               <SchoolPicker
                 mode="all"
                 showMemberCount
+                allowCustomProgram
                 programsForCount={programsOnApp}
                 placeholder="Search NYU London, Trinity College Dublin, UniMelb…"
                 onSelect={(r) => {
                   if (r.kind === 'program') {
+                    const hasCoords =
+                      Number.isFinite(r.item.latitude) &&
+                      Number.isFinite(r.item.longitude) &&
+                      !!r.item.city?.trim();
                     patch({
                       studyAbroadProgram: r.item.name,
                       hostCity: r.item.city || '',
                       hostCountry: r.item.country || '',
+                      hostLatitude: hasCoords ? r.item.latitude : null,
+                      hostLongitude: hasCoords ? r.item.longitude : null,
+                      abroadProgramFromCatalog: hasCoords,
                     });
                     setError(null);
                   } else if (r.kind === 'institution') {
-                    // Direct enrollment at a local (EU/AU/etc.) university
                     patch({
                       studyAbroadProgram: r.item.name,
                       hostCity: '',
                       hostCountry: r.item.country || '',
+                      hostLatitude: null,
+                      hostLongitude: null,
+                      abroadProgramFromCatalog: false,
+                    });
+                    setError(null);
+                  } else if (r.kind === 'custom') {
+                    patch({
+                      studyAbroadProgram: r.name,
+                      hostCity: '',
+                      hostCountry: '',
+                      hostLatitude: null,
+                      hostLongitude: null,
+                      abroadProgramFromCatalog: false,
                     });
                     setError(null);
                   }
                 }}
               />
+            )}
+          </>
+        ) : null}
+
+        {step === 'abroadCity' ? (
+          <>
+            <Text style={s.title}>Select your study abroad city</Text>
+            <Text style={s.subtitle}>
+              We couldn't place that program yet. Search the city you'll be
+              living in so friends can find you on the map.
+            </Text>
+            {draft.hostCity && draft.hostLatitude != null ? (
+              <View style={styles.selectedCard}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.selectedName}>{draft.hostCity}</Text>
+                  <Text style={styles.selectedSub}>
+                    {[draft.hostCountry, draft.studyAbroadProgram]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={() => {
+                    setCityQuery('');
+                    patch({
+                      hostCity: '',
+                      hostCountry: '',
+                      hostLatitude: null,
+                      hostLongitude: null,
+                    });
+                  }}
+                >
+                  <Text style={s.link}>Change</Text>
+                </Pressable>
+              </View>
+            ) : (
+              <>
+                <Text style={s.label}>City</Text>
+                <TextInput
+                  style={s.input}
+                  value={cityQuery}
+                  onChangeText={setCityQuery}
+                  placeholder="Search Florence, Barcelona, Melbourne…"
+                  placeholderTextColor={colors.textMuted}
+                  autoCapitalize="words"
+                />
+                {citySearching ? (
+                  <ActivityIndicator
+                    color={BRAND_TEAL}
+                    style={{ marginTop: 12 }}
+                  />
+                ) : null}
+                {cityHits.map((hit) => (
+                  <Pressable
+                    key={hit.id}
+                    style={styles.cityHit}
+                    onPress={() => {
+                      patch({
+                        hostCity: hit.cityName,
+                        hostCountry: hit.countryName || '',
+                        hostLatitude: hit.latitude,
+                        hostLongitude: hit.longitude,
+                      });
+                      setCityQuery(hit.cityName);
+                      setCityHits([]);
+                      setError(null);
+                    }}
+                  >
+                    <Text style={styles.cityHitTitle}>{hit.cityName}</Text>
+                    <Text style={styles.cityHitSub}>{hit.placeName}</Text>
+                  </Pressable>
+                ))}
+              </>
             )}
           </>
         ) : null}
@@ -663,7 +860,15 @@ export function SignupFlow({ onBackToWelcome }: SignupFlowProps) {
         {error ? <Text style={s.error}>{error}</Text> : null}
       </ScrollView>
 
-      <View style={s.footer}>
+      <View
+        style={[
+          s.footer,
+          {
+            paddingTop: 8,
+            paddingBottom: Math.max(insets.bottom, 10),
+          },
+        ]}
+      >
         <Pressable
           style={[s.primaryBtn, busy && s.primaryBtnDisabled]}
           onPress={() => void goNext()}
@@ -705,7 +910,8 @@ export function SignupFlow({ onBackToWelcome }: SignupFlowProps) {
           </Pressable>
         ) : null}
       </View>
-    </KeyboardAvoidingView>
+      </KeyboardAvoidingView>
+    </View>
       <LegalDocumentModal
         visible={legalDoc != null}
         kind={legalDoc ?? 'terms'}
@@ -770,6 +976,22 @@ const styles = {
     fontSize: 13,
     color: BRAND_TEAL,
     lineHeight: 18,
+  },
+  cityHit: {
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E6EEF0',
+  },
+  cityHitTitle: {
+    fontFamily: fonts.bold,
+    fontSize: 15,
+    color: colors.black,
+  },
+  cityHitSub: {
+    fontFamily: fonts.regular,
+    fontSize: 13,
+    color: colors.textMuted,
+    marginTop: 2,
   },
   selectedCard: {
     flexDirection: 'row' as const,

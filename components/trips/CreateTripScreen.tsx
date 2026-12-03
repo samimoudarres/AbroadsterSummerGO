@@ -115,8 +115,9 @@ export function CreateTripScreen({ onClose, onCreated }: CreateTripScreenProps) 
 
   useEffect(() => {
     let cancelled = false;
-    (async () => {
-      const q = inviteQuery.trim();
+    const q = inviteQuery.trim();
+    const delay = q ? 220 : 0;
+    const t = setTimeout(async () => {
       if (!q) {
         const ranked = await chatRepo.suggestTripInvitees();
         if (!cancelled) {
@@ -138,9 +139,10 @@ export function CreateTripScreen({ onClose, onCreated }: CreateTripScreenProps) 
           return next;
         });
       }
-    })();
+    }, delay);
     return () => {
       cancelled = true;
+      clearTimeout(t);
     };
   }, [inviteQuery]);
 

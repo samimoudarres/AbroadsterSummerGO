@@ -1,10 +1,17 @@
-import { hasSupabase, supabase } from '../supabase';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { hasSupabase, supabase, supabaseAuthStorageKey } from '../supabase';
+import { withTimeout, withTimeoutFallback } from '../async/withTimeout';
 import { DEMO_ME_ID, loadDemoState } from '../chat/demoStore';
 import { applyOnboardingToDemoMe } from '../chat/demoMeOnboarding';
 import { computeExplorerScoreMiles } from '../explorerScore';
 import { resolveSchoolVisual } from '../schools/catalog';
 import { coordsForHostPersistence } from '../map/resolveProfileCoords';
 import { defaultAvatarUrl } from '../images';
+import {
+  contentTypeForUpload,
+  extensionForUpload,
+  optimizeLocalImageForUpload,
+} from '../images/uploadOptimize';
 import {
   contactToAuthEmail,
   isEduEmail,
@@ -16,12 +23,80 @@ import {
 } from './validation';
 import type { AuthSession, LocalAccount, SignupDraft } from './types';
 import {
+  clearAuthSnapshot,
+  clearTokenBackup,
   getLocalSessionId,
+  loadAuthSnapshot,
   loadLocalAccounts,
+  loadTokenBackup,
+  saveAuthSnapshot,
   saveLocalAccounts,
+  saveTokenBackup,
   setLocalSessionId,
   setRememberedLogin,
 } from './authStorage';
+
+function authSessionFromSupabaseUser(
+  user: {
+    id: string;
+    email?: string | null;
+    user_metadata?: Record<string, unknown> | null;
+  },
+  identifierFallback = '',
+): AuthSession {
+  const meta = user.user_metadata ?? {};
+  const email = user.email || '';
+  return {
+    userId: user.id,
+    identifier: identifierFallback || email,
+    authEmail: email,
+    firstName: (meta.first_name as string) || 'Abroadster',
+    lastName: (meta.last_name as string) || '',
+    isVerifiedStudent: Boolean(meta.is_verified_student),
+    source: 'supabase',
+  };
+}
+
+/**
+ * Read the raw GoTrue session from AsyncStorage without triggering a network
+ * refresh. Used when getSession() returns null during a temporary outage but
+ * tokens are still on disk.
+ */
+async function readPersistedSupabaseAuth(): Promise<{
+  user: {
+    id: string;
+    email?: string | null;
+    user_metadata?: Record<string, unknown> | null;
+  };
+  refresh_token?: string;
+  access_token?: string;
+} | null> {
+  try {
+    const raw = await AsyncStorage.getItem(supabaseAuthStorageKey);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      user?: {
+        id?: string;
+        email?: string | null;
+        user_metadata?: Record<string, unknown> | null;
+      };
+      refresh_token?: string;
+      access_token?: string;
+    };
+    if (!parsed?.user?.id || !parsed.refresh_token) return null;
+    return {
+      user: {
+        id: parsed.user.id,
+        email: parsed.user.email,
+        user_metadata: parsed.user.user_metadata,
+      },
+      refresh_token: parsed.refresh_token,
+      access_token: parsed.access_token,
+    };
+  } catch {
+    return null;
+  }
+}
 
 function onboardingFromDraft(draft: SignupDraft, avatarUri: string | null) {
   return {
@@ -52,12 +127,36 @@ function explorerMilesForDraft(draft: SignupDraft): number {
     studyAbroadProgram: draft.studyAbroadProgram,
     hostCity: draft.hostCity,
     hostCountry: draft.hostCountry,
+    hostLatitude: draft.hostLatitude,
+    hostLongitude: draft.hostLongitude,
     trips: [],
   });
 }
 
 function newLocalId(): string {
   return `local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function isTransientAuthNetworkError(err: unknown): boolean {
+  const msg = String((err as any)?.message ?? err ?? '').toLowerCase();
+  const status = Number((err as any)?.status ?? (err as any)?.statusCode ?? 0);
+  if (status === 504 || status === 503 || status === 502 || status === 500) {
+    return true;
+  }
+  return (
+    msg.includes('network') ||
+    msg.includes('timed out') ||
+    msg.includes('timeout') ||
+    msg.includes('failed to fetch') ||
+    msg.includes('connection') ||
+    msg.includes('econnreset') ||
+    msg.includes('enotfound') ||
+    msg.includes('socket') ||
+    msg.includes('504') ||
+    msg.includes('503') ||
+    msg.includes('context deadline') ||
+    msg.includes('promise.swift')
+  );
 }
 
 function authErrorMessage(err: unknown, fallback: string): string {
@@ -75,6 +174,9 @@ function authErrorMessage(err: unknown, fallback: string): string {
   }
   if (lower.includes('invalid login') || lower.includes('invalid credentials')) {
     return 'Incorrect login or password.';
+  }
+  if (isTransientAuthNetworkError(err)) {
+    return 'Connection issue — please try again in a moment.';
   }
   return msg;
 }
@@ -206,6 +308,8 @@ async function upsertLiveProfile(
   const hostCoords = coordsForHostPersistence({
     hostCity,
     studyAbroadProgram: abroad,
+    hostLatitude: draft.hostLatitude,
+    hostLongitude: draft.hostLongitude,
   });
 
   const { error } = await supabase.from('profiles').upsert(
@@ -238,22 +342,53 @@ async function upsertLiveProfile(
     );
   }
 
-  // Enrichment only — never fail account creation if optional RPCs/tables lag.
-  const { error: scoreErr } = await supabase.rpc('recompute_explorer_score', {
-    p_user_id: userId,
-  });
-  if (scoreErr) {
-    console.warn('recompute_explorer_score', scoreErr.message);
-    // Fallback when RPC unavailable: baseline home → abroad only.
-    const clientMiles = explorerMilesForDraft(draft);
-    if (clientMiles > 0) {
-      const { error: milesErr } = await supabase
-        .from('profiles')
-        .update({ explorer_score_miles: clientMiles })
-        .eq('id', userId);
-      if (milesErr) {
-        console.warn('explorer_score_miles update', milesErr.message);
+  // Custom programs (not in bundled catalog) become searchable for future students.
+  if (
+    !draft.abroadProgramFromCatalog &&
+    abroad &&
+    hostCity &&
+    hostCoords
+  ) {
+    try {
+      const { error: customErr } = await supabase.rpc(
+        'upsert_custom_study_program',
+        {
+          p_name: abroad,
+          p_city: hostCity,
+          p_country: hostCountry || 'Abroad',
+          p_latitude: hostCoords.latitude,
+          p_longitude: hostCoords.longitude,
+        },
+      );
+      if (customErr) {
+        console.warn('upsert_custom_study_program', customErr.message);
       }
+    } catch (e: any) {
+      console.warn('upsert_custom_study_program', e?.message || e);
+    }
+  }
+
+  // Enrichment only — never fail account creation if optional RPCs/tables lag.
+  // SQL recompute only knows a small DB catalog; always prefer the client score
+  // built from the full bundled program list + host city/coords.
+  try {
+    const { error: scoreErr } = await supabase.rpc('recompute_explorer_score', {
+      p_user_id: userId,
+    });
+    if (scoreErr) {
+      console.warn('recompute_explorer_score', scoreErr.message);
+    }
+  } catch (e: any) {
+    console.warn('recompute_explorer_score', e?.message || e);
+  }
+  const clientMiles = explorerMilesForDraft(draft);
+  if (clientMiles > 0) {
+    const { error: milesErr } = await supabase
+      .from('profiles')
+      .update({ explorer_score_miles: clientMiles })
+      .eq('id', userId);
+    if (milesErr) {
+      console.warn('explorer_score_miles update', milesErr.message);
     }
   }
   // Auto-friend official Abroadster (new accounts only; silent when RPC exists).
@@ -302,11 +437,14 @@ async function uploadAvatarIfNeeded(
   localUri: string | null,
 ): Promise<string | null> {
   if (!localUri || !supabase) return null;
-  const ext = localUri.split('.').pop()?.split('?')[0] || 'jpg';
+  const optimized = await optimizeLocalImageForUpload(localUri, {
+    preset: 'avatar',
+  });
+  const ext = extensionForUpload(optimized.uri, optimized.jpeg);
   const path = `${userId}/avatar.${ext}`;
 
   const toDataUrl = async (): Promise<string> => {
-    const res = await fetch(localUri);
+    const res = await fetch(optimized.uri);
     const blob = await res.blob();
     if (typeof FileReader === 'undefined') {
       throw new Error('Could not process your photo.');
@@ -320,11 +458,12 @@ async function uploadAvatarIfNeeded(
   };
 
   try {
-    const res = await fetch(localUri);
+    const res = await fetch(optimized.uri);
     const blob = await res.blob();
+    const contentType = contentTypeForUpload(optimized.uri, optimized.jpeg);
     const { error } = await supabase.storage
       .from('avatars')
-      .upload(path, blob, { upsert: true, contentType: blob.type || 'image/jpeg' });
+      .upload(path, blob, { upsert: true, contentType });
     if (error) {
       const msg = String(error.message || '').toLowerCase();
       if (msg.includes('bucket') && msg.includes('not found')) {
@@ -425,7 +564,21 @@ export async function signUpWithDraft(draft: SignupDraft): Promise<AuthSession> 
         onboardingFromDraft(draft, avatarUrl || draft.avatarUri),
       );
       await setLocalSessionId(null);
-      return {
+      try {
+        const { logCompleteRegistration } = await import(
+          '../analytics/conversionEvents'
+        );
+        logCompleteRegistration(
+          flags.kind === 'phone'
+            ? 'phone'
+            : flags.kind === 'student'
+              ? 'student_email'
+              : 'email',
+        );
+      } catch {
+        // analytics must never block signup
+      }
+      const sessionOut: AuthSession = {
         userId,
         identifier,
         authEmail: sessionEmail,
@@ -434,6 +587,8 @@ export async function signUpWithDraft(draft: SignupDraft): Promise<AuthSession> 
         isVerifiedStudent: flags.isVerifiedStudent,
         source: 'supabase',
       };
+      await saveAuthSnapshot(sessionOut);
+      return sessionOut;
     } catch (e) {
       try {
         await supabase.auth.signOut();
@@ -472,6 +627,20 @@ export async function signUpWithDraft(draft: SignupDraft): Promise<AuthSession> 
   };
   accounts.push(account);
   await saveLocalAccounts(accounts);
+  try {
+    const { logCompleteRegistration } = await import(
+      '../analytics/conversionEvents'
+    );
+    logCompleteRegistration(
+      flags.kind === 'phone'
+        ? 'phone'
+        : flags.kind === 'student'
+          ? 'student_email'
+          : 'email',
+    );
+  } catch {
+    // analytics must never block signup
+  }
   return sessionFromLocal(account);
 }
 
@@ -498,26 +667,61 @@ export async function signInWithIdentifier(
 
   // Production path: Supabase only
   if (hasSupabase && supabase) {
-    try {
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email: authEmail,
-        password,
-      });
+    const client = supabase;
+    const attemptSignIn = async () => {
+      const { data, error } = await withTimeout(
+        client.auth.signInWithPassword({
+          email: authEmail,
+          password,
+        }),
+        20_000,
+        'signInWithPassword',
+      );
       if (error) throw error;
       if (!data.user || !data.session) {
         throw new Error('Incorrect login or password.');
       }
-      const meta = data.user.user_metadata ?? {};
+      return data;
+    };
+
+    try {
+      let data;
+      try {
+        data = await attemptSignIn();
+      } catch (first) {
+        // Auth API intermittently 504s under DB load — one quick retry.
+        if (!isTransientAuthNetworkError(first)) throw first;
+        await new Promise((r) => setTimeout(r, 700));
+        data = await attemptSignIn();
+      }
       await setLocalSessionId(null);
-      return {
-        userId: data.user.id,
-        identifier: raw,
-        authEmail,
-        firstName: (meta.first_name as string) || 'Abroadster',
-        lastName: (meta.last_name as string) || '',
-        isVerifiedStudent: Boolean(meta.is_verified_student),
-        source: 'supabase',
-      };
+      const signedIn = authSessionFromSupabaseUser(data.user, raw);
+      await saveAuthSnapshot(signedIn);
+      try {
+        if (data.session) {
+          await saveTokenBackup({
+            access_token: data.session.access_token,
+            refresh_token: data.session.refresh_token,
+            expires_at: data.session.expires_at,
+            expires_in: data.session.expires_in,
+            token_type: data.session.token_type,
+            user: {
+              id: data.user.id,
+              email: data.user.email,
+              user_metadata: data.user.user_metadata ?? null,
+            },
+          });
+        }
+      } catch {
+        // ignore
+      }
+      try {
+        const { bindSessionUserId } = await import('../chat/repository');
+        bindSessionUserId(signedIn.userId);
+      } catch {
+        // ignore
+      }
+      return signedIn;
     } catch (e) {
       throw new Error(authErrorMessage(e, 'Incorrect login or password.'));
     }
@@ -538,8 +742,16 @@ export async function signInWithIdentifier(
 }
 
 export async function signOut(): Promise<void> {
-  // Always clear local session id first so restore can't bounce back in
+  // Always clear local session id + snapshot first so restore can't bounce back in
   await setLocalSessionId(null);
+  await clearAuthSnapshot();
+  await clearTokenBackup();
+  try {
+    const { clearCachedMe } = await import('../chat/repository');
+    clearCachedMe();
+  } catch {
+    // ignore
+  }
   if (hasSupabase && supabase) {
     try {
       // Prefer local scope so logout never hangs on network
@@ -572,6 +784,8 @@ export async function deleteMyAccount(): Promise<void> {
     }
     await setRememberedLogin(null);
     await setLocalSessionId(null);
+    await clearAuthSnapshot();
+    await clearTokenBackup();
     try {
       await supabase.auth.signOut();
     } catch {
@@ -588,6 +802,84 @@ export async function deleteMyAccount(): Promise<void> {
   await setRememberedLogin(null);
 }
 
+async function bindRestoredAuth(auth: AuthSession): Promise<AuthSession> {
+  await saveAuthSnapshot(auth);
+  await setLocalSessionId(null);
+  try {
+    const { bindSessionUserId } = await import('../chat/repository');
+    bindSessionUserId(auth.userId);
+  } catch {
+    // ignore
+  }
+  return auth;
+}
+
+function scheduleQuietRefresh() {
+  if (!supabase) return;
+  const delayMs = 2500 + Math.floor(Math.random() * 4000);
+  setTimeout(() => {
+    void supabase.auth.refreshSession().catch(() => {});
+  }, delayMs);
+}
+
+/**
+ * Rehydrate GoTrue from our durable backup when its own AsyncStorage key was
+ * cleared by a failed refresh during an outage / project restart.
+ */
+async function rehydrateFromTokenBackup(): Promise<AuthSession | null> {
+  if (!supabase) return null;
+  const backup = await loadTokenBackup();
+  if (!backup?.refresh_token || !backup.user?.id) return null;
+
+  // Put tokens back where GoTrue expects them before setSession/refresh.
+  try {
+    await AsyncStorage.setItem(
+      supabaseAuthStorageKey,
+      JSON.stringify(backup),
+    );
+  } catch {
+    // continue — setSession may still work with explicit tokens
+  }
+
+  try {
+    const { data, error } = await withTimeoutFallback(
+      supabase.auth.setSession({
+        access_token: backup.access_token || '',
+        refresh_token: backup.refresh_token,
+      }),
+      12_000,
+      { data: { session: null, user: null }, error: null },
+      'setSession.backup',
+    );
+    if (!error && data.session?.user) {
+      const auth = authSessionFromSupabaseUser(data.session.user);
+      await saveTokenBackup({
+        access_token: data.session.access_token,
+        refresh_token: data.session.refresh_token,
+        expires_at: data.session.expires_at,
+        expires_in: data.session.expires_in,
+        token_type: data.session.token_type,
+        user: {
+          id: data.session.user.id,
+          email: data.session.user.email,
+          user_metadata: data.session.user.user_metadata ?? null,
+        },
+      });
+      return bindRestoredAuth(auth);
+    }
+  } catch {
+    // Network still down — keep UI session from backup user below
+  }
+
+  const snap = await loadAuthSnapshot();
+  const auth = authSessionFromSupabaseUser(
+    backup.user,
+    snap?.identifier || '',
+  );
+  scheduleQuietRefresh();
+  return bindRestoredAuth(auth);
+}
+
 export async function restoreSession(): Promise<AuthSession | null> {
   // Session-first: do not block on full demo hydrate
   if (hasSupabase && supabase) {
@@ -596,22 +888,76 @@ export async function restoreSession(): Promise<AuthSession | null> {
       // Recovery session may exist in supabase client — keep user on reset UI
       return null;
     }
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-    if (session?.user) {
-      const meta = session.user.user_metadata ?? {};
-      return {
-        userId: session.user.id,
-        identifier: session.user.email || '',
-        authEmail: session.user.email || '',
-        firstName: (meta.first_name as string) || 'Abroadster',
-        lastName: (meta.last_name as string) || '',
-        isVerifiedStudent: Boolean(meta.is_verified_student),
-        source: 'supabase',
-      };
+
+    try {
+      const {
+        data: { session },
+      } = await withTimeoutFallback(
+        supabase.auth.getSession(),
+        5000,
+        { data: { session: null }, error: null },
+        'getSession',
+      );
+      if (session?.user) {
+        // Seed backup for installs that never wrote one yet
+        try {
+          await saveTokenBackup({
+            access_token: session.access_token,
+            refresh_token: session.refresh_token,
+            expires_at: session.expires_at,
+            expires_in: session.expires_in,
+            token_type: session.token_type,
+            user: {
+              id: session.user.id,
+              email: session.user.email,
+              user_metadata: session.user.user_metadata ?? null,
+            },
+          });
+        } catch {
+          // ignore
+        }
+        return bindRestoredAuth(authSessionFromSupabaseUser(session.user));
+      }
+    } catch {
+      // Network/quota blip — fall through to persisted tokens / snapshot
     }
-    // Supabase configured but no session — ignore leftover local sessions
+
+    // During outages getSession() can return null even though refresh tokens
+    // are still on disk (expired access token + failed refresh). Keep them in.
+    const persisted = await readPersistedSupabaseAuth();
+    if (persisted?.user) {
+      const snap = await loadAuthSnapshot();
+      const auth = authSessionFromSupabaseUser(
+        persisted.user,
+        snap?.identifier || '',
+      );
+      try {
+        await saveTokenBackup({
+          access_token: persisted.access_token,
+          refresh_token: persisted.refresh_token!,
+          user: persisted.user,
+        });
+      } catch {
+        // ignore
+      }
+      scheduleQuietRefresh();
+      return bindRestoredAuth(auth);
+    }
+
+    // GoTrue wiped its key — recover from durable backup (keeps users logged in
+    // across project restarts / Auth 5xx that cleared local storage).
+    const fromBackup = await rehydrateFromTokenBackup();
+    if (fromBackup) return fromBackup;
+
+    // Last resort: UI snapshot only (no refresh token). Still open AppShell as
+    // that user so we don't bounce everyone to login after a restart blip;
+    // API calls retry once Auth is healthy again.
+    const snap = await loadAuthSnapshot();
+    if (snap?.userId && snap.source !== 'local') {
+      scheduleQuietRefresh();
+      return bindRestoredAuth(snap);
+    }
+
     await setLocalSessionId(null);
     return null;
   }

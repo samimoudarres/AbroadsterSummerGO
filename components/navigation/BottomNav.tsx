@@ -7,7 +7,7 @@ import { currentUser } from '../../data/mockMapData';
 import type { ImageSource } from '../../data/types';
 import {
   chatRepo,
-  initChat,
+  peekCachedMe,
   subscribeChat,
 } from '../../lib/chat/repository';
 import { Avatar } from '../common/Avatar';
@@ -32,17 +32,21 @@ export function BottomNav({ active, onChange }: BottomNavProps) {
 
   useEffect(() => {
     let cancelled = false;
+    let debounceT: ReturnType<typeof setTimeout> | null = null;
     const load = async () => {
-      await initChat();
-      const me = await chatRepo.getMe();
-      if (!cancelled && me.avatar) setAvatar(me.avatar);
+      const me = peekCachedMe() ?? (await chatRepo.getMe().catch(() => null));
+      if (!cancelled && me?.avatar) setAvatar(me.avatar as ImageSource);
     };
     void load();
     const unsub = subscribeChat(() => {
-      void load();
+      if (debounceT) clearTimeout(debounceT);
+      debounceT = setTimeout(() => {
+        void load();
+      }, 1500);
     });
     return () => {
       cancelled = true;
+      if (debounceT) clearTimeout(debounceT);
       unsub();
     };
   }, []);

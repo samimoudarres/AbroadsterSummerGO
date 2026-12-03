@@ -13,6 +13,7 @@ import {
 } from '../../lib/auth/ageAssurance';
 import { useAuth } from '../../lib/auth/AuthContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BrandBootScreen } from '../common/BrandBootScreen';
 
 type GateState =
   | { kind: 'checking' }
@@ -72,11 +73,7 @@ export function AgeAssuranceGate({ children }: { children: React.ReactNode }) {
   }
 
   if (gate.kind === 'checking') {
-    return (
-      <View style={[styles.boot, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
-        <ActivityIndicator color={BRAND_TEAL} size="large" />
-      </View>
-    );
+    return <BrandBootScreen />;
   }
 
   const title =
@@ -117,12 +114,6 @@ export function AgeAssuranceGate({ children }: { children: React.ReactNode }) {
 }
 
 const styles = StyleSheet.create({
-  boot: {
-    flex: 1,
-    backgroundColor: colors.white,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   root: {
     flex: 1,
     backgroundColor: BRAND_TEAL,

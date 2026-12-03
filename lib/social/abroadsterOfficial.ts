@@ -3,6 +3,25 @@
  */
 export const ABROADSTER_OFFICIAL_ID = 'fa989cf9-6770-48d3-a715-dd095c6dee38';
 
+/** Test / placeholder account — never show in suggestions. */
+export const JOHN_DOE_ID = '52236d8c-1360-45dd-b18c-db322ab8482e';
+
+/** Accounts that must never appear in friend-match / suggested lists. */
+export const SUGGEST_EXCLUDE_IDS = new Set<string>([
+  ABROADSTER_OFFICIAL_ID,
+  JOHN_DOE_ID,
+]);
+
+export function isSuggestExcluded(
+  userId: string | null | undefined,
+  fullName?: string | null,
+): boolean {
+  if (!userId) return true;
+  if (SUGGEST_EXCLUDE_IDS.has(userId)) return true;
+  const name = (fullName || '').trim().toLowerCase();
+  return name === 'john doe' || name === 'abroadster';
+}
+
 /** Hardcoded cities stat on the official profile header. */
 export const ABROADSTER_OFFICIAL_CITIES = 197;
 

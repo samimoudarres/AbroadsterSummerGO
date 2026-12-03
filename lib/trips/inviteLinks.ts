@@ -56,6 +56,30 @@ export function buildTripInviteShareMessage(opts: {
   return lines.join('\n');
 }
 
+/** Casual share copy for draft / tentative trip schedule. */
+export function buildDraftTripShareMessage(opts: {
+  trip: ChatTrip;
+}): string {
+  const { trip } = opts;
+  const city = trip.destinationCity || 'somewhere fun';
+  const country = trip.destinationCountry?.trim();
+  const place = country ? `${city}, ${country}` : city;
+  const dates =
+    trip.dateStart && trip.dateEnd
+      ? shortCalendarRange(trip.dateStart, trip.dateEnd)
+      : trip.dateLabel || null;
+  const link = tripInviteShareUrl(trip);
+  const when = dates ? ` on ${dates}` : '';
+  return [
+    `hey — i'm planning a trip to ${place}${when}.`,
+    `join on Abroadster so we can plan it together ✈️`,
+    '',
+    link,
+    '',
+    `don't have the app yet? grab it free: ${APP_STORE_URL}`,
+  ].join('\n');
+}
+
 /** Parse trip invite token from abroadster:// or HTTPS invite URLs. */
 export function parseTripInviteTokenFromUrl(url: string): string | null {
   if (!url) return null;

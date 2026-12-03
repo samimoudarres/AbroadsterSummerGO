@@ -15,16 +15,17 @@ import type { CatalogInstitution } from '../../lib/schools/catalog';
 import {
   countMembersForHomeSchool,
   countMembersForProgram,
-  getLocalStudyPrograms,
   isUsInstitution,
   searchInstitutionsLocal,
+  searchProgramsLocal,
   type CatalogProgram,
 } from '../../lib/schools/catalog';
 import { toImageSource } from '../../lib/images';
 
 export type SchoolPickerResult =
   | { kind: 'institution'; item: CatalogInstitution }
-  | { kind: 'program'; item: CatalogProgram };
+  | { kind: 'program'; item: CatalogProgram }
+  | { kind: 'custom'; name: string };
 
 type Props = {
   value?: string;
@@ -37,12 +38,16 @@ type Props = {
   showMemberCount?: boolean;
   homeUnisForCount?: string[];
   programsForCount?: string[];
+  /** Offer “Use ‘…’ as my program” when typing a name that isn’t catalogued. */
+  allowCustomProgram?: boolean;
+  /** Offer custom home-school row at the bottom when the typed name isn’t listed. */
+  allowCustomInstitution?: boolean;
   onSelect: (result: SchoolPickerResult) => void;
 };
 
 /**
  * Autocomplete school / program picker for onboarding & profile edit.
- * Uses live `search_institutions` when signed in; otherwise local catalog.
+ * Programs come from the bundled catalog (+ remote customs when signed in).
  */
 export function SchoolPicker({
   value = '',
@@ -52,11 +57,14 @@ export function SchoolPicker({
   showMemberCount = false,
   homeUnisForCount = [],
   programsForCount = [],
+  allowCustomProgram = false,
+  allowCustomInstitution = false,
   onSelect,
 }: Props) {
   const [query, setQuery] = useState(value);
   const [loading, setLoading] = useState(false);
   const [institutions, setInstitutions] = useState<CatalogInstitution[]>([]);
+  const [remotePrograms, setRemotePrograms] = useState<CatalogProgram[]>([]);
 
   useEffect(() => {
     setQuery(value);
@@ -76,7 +84,6 @@ export function SchoolPicker({
       if (!rows.length) rows = searchInstitutionsLocal(q, 16);
       if (usOnly) rows = rows.filter(isUsInstitution);
       if (!cancelled) {
-        // Prefer local universities abroad (EU/AU/etc.) over US when browsing abroad schools
         const sorted = [...rows].sort((a, b) => {
           const aUs = isUsInstitution(a) ? 1 : 0;
           const bUs = isUsInstitution(b) ? 1 : 0;
@@ -92,17 +99,47 @@ export function SchoolPicker({
     };
   }, [mode, query, usOnly]);
 
+  useEffect(() => {
+    if (mode === 'institutions') {
+      setRemotePrograms([]);
+      return;
+    }
+    const q = query.trim();
+    if (q.length < 2) {
+      setRemotePrograms([]);
+      return;
+    }
+    let cancelled = false;
+    const t = setTimeout(() => {
+      void chatRepo.searchStudyPrograms(q, 30).then((rows) => {
+        if (!cancelled) setRemotePrograms(rows);
+      });
+    }, 160);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [mode, query]);
+
   const programs = useMemo(() => {
     if (mode === 'institutions') return [] as CatalogProgram[];
     const q = query.trim().toLowerCase();
     if (q.length < 2) return [];
-    return getLocalStudyPrograms()
-      .filter((p) => {
-        const hay = `${p.name} ${p.short_name} ${p.city} ${p.provider}`.toLowerCase();
-        return hay.includes(q);
+    const local = searchProgramsLocal(q, 30);
+    const bySlug = new Map<string, CatalogProgram>();
+    for (const p of local) bySlug.set(p.slug, p);
+    for (const p of remotePrograms) {
+      if (!bySlug.has(p.slug)) bySlug.set(p.slug, p);
+    }
+    return [...bySlug.values()]
+      .sort((a, b) => {
+        const aExact = a.name.toLowerCase() === q ? 0 : 1;
+        const bExact = b.name.toLowerCase() === q ? 0 : 1;
+        if (aExact !== bExact) return aExact - bExact;
+        return a.name.localeCompare(b.name);
       })
-      .slice(0, 10);
-  }, [mode, query]);
+      .slice(0, 30);
+  }, [mode, query, remotePrograms]);
 
   const rows: SchoolPickerResult[] = useMemo(() => {
     const out: SchoolPickerResult[] = [];
@@ -115,6 +152,26 @@ export function SchoolPicker({
     return out;
   }, [institutions, mode, programs]);
 
+  const qTrim = query.trim();
+  const exactMatch = rows.some(
+    (r) =>
+      (r.kind === 'program' || r.kind === 'institution') &&
+      r.item.name.toLowerCase() === qTrim.toLowerCase(),
+  );
+  const showCustomProgram =
+    allowCustomProgram &&
+    mode !== 'institutions' &&
+    qTrim.length >= 2 &&
+    !loading &&
+    !exactMatch;
+  const showCustomInstitution =
+    allowCustomInstitution &&
+    mode === 'institutions' &&
+    qTrim.length >= 2 &&
+    !loading &&
+    !exactMatch;
+  const showCustom = showCustomProgram || showCustomInstitution;
+
   return (
     <View style={styles.wrap}>
       <TextInput
@@ -124,7 +181,7 @@ export function SchoolPicker({
         placeholderTextColor={colors.textMuted}
         style={styles.input}
         autoCorrect={false}
-        autoCapitalize="none"
+        autoCapitalize="words"
       />
       {loading ? (
         <ActivityIndicator style={{ marginTop: 12 }} color={colors.programBlue} />
@@ -132,12 +189,50 @@ export function SchoolPicker({
       <FlatList
         data={rows}
         keyExtractor={(item) =>
-          item.kind === 'program' ? `p-${item.item.slug}` : `i-${item.item.slug}`
+          item.kind === 'program'
+            ? `p-${item.item.slug}`
+            : item.kind === 'institution'
+              ? `i-${item.item.slug}`
+              : `c-${item.name}`
         }
         keyboardShouldPersistTaps="handled"
         style={styles.list}
         nestedScrollEnabled
+        ListFooterComponent={
+          showCustom ? (
+            <Pressable
+              style={[
+                styles.row,
+                showCustomInstitution ? styles.customSchoolRow : styles.customRow,
+              ]}
+              onPress={() => {
+                onSelect({ kind: 'custom', name: qTrim });
+              }}
+            >
+              {showCustomInstitution ? (
+                <View style={styles.logoEmpty} />
+              ) : (
+                <View
+                  style={[styles.logoFallback, { backgroundColor: '#175864' }]}
+                />
+              )}
+              <View style={styles.meta}>
+                <Text style={styles.name} numberOfLines={2}>
+                  {showCustomInstitution
+                    ? qTrim
+                    : `Use “${qTrim}” as my program`}
+                </Text>
+                <Text style={styles.sub}>
+                  {showCustomInstitution
+                    ? 'Not in the list — use what you typed'
+                    : 'Not in the list — you’ll pick your city next'}
+                </Text>
+              </View>
+            </Pressable>
+          ) : null
+        }
         renderItem={({ item }) => {
+          if (item.kind === 'custom') return null;
           const name = item.item.name;
           const logo = item.item.logo_url;
           const accent = item.item.accent_hex;
@@ -176,7 +271,7 @@ export function SchoolPicker({
           );
         }}
         ListEmptyComponent={
-          query.trim().length >= 2 && !loading ? (
+          query.trim().length >= 2 && !loading && !showCustom ? (
             <Text style={styles.empty}>No matches for “{query.trim()}”</Text>
           ) : query.trim().length < 2 ? (
             <Text style={styles.empty}>Type at least 2 letters to search</Text>
@@ -212,6 +307,14 @@ const styles = StyleSheet.create({
     borderLeftWidth: 3,
     backgroundColor: colors.white,
   },
+  customRow: {
+    borderLeftColor: '#175864',
+    backgroundColor: '#F3FAFB',
+  },
+  customSchoolRow: {
+    borderLeftColor: '#C8C8C8',
+    backgroundColor: '#FAFAFA',
+  },
   logo: {
     width: 36,
     height: 36,
@@ -222,6 +325,14 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
+  },
+  logoEmpty: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#F2F2F2',
+    borderWidth: 1,
+    borderColor: '#E0E0E0',
   },
   meta: { flex: 1 },
   name: {

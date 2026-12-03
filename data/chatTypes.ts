@@ -1,7 +1,14 @@
 export type ChannelSlug = 'general' | 'introductions' | 'trips' | 'roommates' | 'trip';
-export type CommunityKind = 'abroad' | 'home';
-export type MessageKind = 'text' | 'image' | 'trip' | 'poll' | 'system' | 'post';
-export type TripStatus = 'upcoming' | 'planning';
+export type CommunityKind = 'abroad' | 'home' | 'city';
+export type MessageKind =
+  | 'text'
+  | 'image'
+  | 'trip'
+  | 'poll'
+  | 'system'
+  | 'post'
+  | 'about_you';
+export type TripStatus = 'upcoming' | 'planning' | 'tentative';
 export type JoinRequestStatus = 'pending' | 'accepted' | 'declined';
 export type TripInviteStatus = 'pending' | 'accepted' | 'declined' | 'cancelled';
 
@@ -19,6 +26,15 @@ export interface ChatProfile {
   bio?: string | null;
   /** Study-abroad semester, e.g. Fall 2026 */
   semester?: string | null;
+  /** How many people they already know in their study-abroad city (0–30). */
+  friendsKnownCount?: number | null;
+  /** Travel bucket list cities from the friend-match quiz. */
+  travelBucket?: Array<{
+    cityName: string;
+    countryName?: string | null;
+    latitude?: number | null;
+    longitude?: number | null;
+  }> | null;
   hostCity?: string | null;
   hostCountry?: string | null;
   /** Study-abroad / host map coordinates (shared with everyone). */
@@ -147,6 +163,27 @@ export interface CreateTripInput {
   maxMembers?: number | null;
   inviteeIds: string[];
   notifyFriends: boolean;
+}
+
+export interface CreateTentativeTripInput {
+  destinationCity: string;
+  destinationCountry: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  dateStart: string;
+  dateEnd: string;
+  dateLabel?: string | null;
+  description?: string | null;
+  maxMembers?: number | null;
+  inviteeIds: string[];
+}
+
+export interface PublishTentativeTripInput {
+  tripId: string;
+  openToJoin: boolean;
+  maxMembers?: number | null;
+  notifyFriends: boolean;
+  inviteeIds: string[];
 }
 
 export interface TripAlbum {

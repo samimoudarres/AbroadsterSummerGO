@@ -46,15 +46,17 @@ export function Avatar({
 
   useEffect(() => {
     let cancelled = false;
+    // Drop previous bitmap immediately so a new profile never flashes the old face.
+    if (source == null || source === '') {
+      setUri(null);
+      return;
+    }
+    if (typeof source === 'string') {
+      setUri(avatarDisplayUrl(source, size));
+      return;
+    }
+    setUri(null);
     (async () => {
-      if (source == null || source === '') {
-        if (!cancelled) setUri(null);
-        return;
-      }
-      if (typeof source === 'string') {
-        if (!cancelled) setUri(avatarDisplayUrl(source, size));
-        return;
-      }
       try {
         const resolved = await ensureImageUri(source);
         if (!cancelled) {

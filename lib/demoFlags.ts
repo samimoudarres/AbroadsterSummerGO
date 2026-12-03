@@ -20,3 +20,11 @@ export function allowDemoSeedMerge(): boolean {
   if (typeof __DEV__ !== 'undefined' && !__DEV__) return false;
   return true;
 }
+
+/**
+ * Full offline demo directory (fake "Sam Rivera" account, seed friends/trips).
+ * Production builds always have Supabase → must never surface this identity.
+ */
+export function allowOfflineDemoDirectory(): boolean {
+  return !hasSupabase;
+}

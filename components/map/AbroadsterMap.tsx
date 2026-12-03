@@ -46,11 +46,14 @@ export default function AbroadsterMap({
   mapActive = true,
   selectedPersonId = null,
   onMapPress,
+  looseClustering = false,
 }: AbroadsterMapProps) {
   const cameraRef = useRef<React.ComponentRef<typeof Camera>>(null);
   const onRegionChangeRef = useRef(onRegionChange);
   const regionEmitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingFlyToRef = useRef(flyTo ?? null);
   const [zoom, setZoom] = useState(DEFAULT_CENTER.zoom);
+  const bootCenter = flyTo ?? DEFAULT_CENTER;
 
   useEffect(() => {
     onRegionChangeRef.current = onRegionChange;
@@ -62,19 +65,52 @@ export default function AbroadsterMap({
     };
   }, []);
 
-  useEffect(() => {
-    if (!flyTo || !cameraRef.current) return;
+  const applyFlyTo = useCallback((target: NonNullable<typeof flyTo>) => {
+    if (!cameraRef.current) return false;
     try {
       cameraRef.current.setCamera({
-        centerCoordinate: [flyTo.longitude, flyTo.latitude],
-        zoomLevel: flyTo.zoom ?? 13.5,
+        centerCoordinate: [target.longitude, target.latitude],
+        zoomLevel: target.zoom ?? 13.5,
         animationDuration: 900,
         animationMode: 'flyTo',
       });
+      return true;
     } catch {
-      // ignore
+      return false;
     }
-  }, [flyTo]);
+  }, []);
+
+  // Retry until the Camera ref is ready — first login often flies before Mapbox mounts.
+  useEffect(() => {
+    pendingFlyToRef.current = flyTo ?? null;
+    if (!flyTo) return;
+    if (applyFlyTo(flyTo)) return;
+    let tries = 0;
+    const id = setInterval(() => {
+      tries += 1;
+      const pending = pendingFlyToRef.current;
+      if (!pending || applyFlyTo(pending) || tries > 60) {
+        clearInterval(id);
+      }
+    }, 50);
+    return () => clearInterval(id);
+  }, [flyTo, applyFlyTo]);
+
+  // Map tab can be opacity-0 while chatting; re-apply pending fly when it becomes visible.
+  const wasMapActiveRef = useRef(mapActive);
+  useEffect(() => {
+    const becameActive = mapActive && !wasMapActiveRef.current;
+    wasMapActiveRef.current = mapActive;
+    if (!becameActive) return;
+    const pending = pendingFlyToRef.current;
+    if (!pending) return;
+    let tries = 0;
+    const id = setInterval(() => {
+      tries += 1;
+      if (applyFlyTo(pending) || tries > 40) clearInterval(id);
+    }, 50);
+    return () => clearInterval(id);
+  }, [mapActive, applyFlyTo]);
 
   const emitFromState = useCallback((state: MapState) => {
     const z = state.properties.zoom ?? DEFAULT_CENTER.zoom;
@@ -101,8 +137,11 @@ export default function AbroadsterMap({
   const styleURL = useMemo(() => getMapStyle(styleMode), [styleMode]);
 
   const clusters = useMemo(
-    () => clusterMapPins(people, trips, programs, zoom),
-    [people, trips, programs, zoom],
+    () =>
+      clusterMapPins(people, trips, programs, zoom, {
+        loose: looseClustering,
+      }),
+    [people, trips, programs, zoom, looseClustering],
   );
 
   const mePin = people.find((p) => p.isCurrentUser);
@@ -186,11 +225,8 @@ export default function AbroadsterMap({
         <Camera
           ref={cameraRef}
           defaultSettings={{
-            centerCoordinate: [
-              DEFAULT_CENTER.longitude,
-              DEFAULT_CENTER.latitude,
-            ],
-            zoomLevel: DEFAULT_CENTER.zoom,
+            centerCoordinate: [bootCenter.longitude, bootCenter.latitude],
+            zoomLevel: bootCenter.zoom ?? DEFAULT_CENTER.zoom,
           }}
           animationMode="flyTo"
           animationDuration={0}
@@ -205,7 +241,7 @@ export default function AbroadsterMap({
                   key={cluster.id}
                   coordinate={[cluster.longitude, cluster.latitude]}
                   allowOverlap
-                  anchor={{ x: 0.5, y: 0.55 }}
+                  anchor={{ x: 0.5, y: 0.38 }}
                 >
                   <ProgramPinView
                     program={m.program}
@@ -220,7 +256,7 @@ export default function AbroadsterMap({
                   key={cluster.id}
                   coordinate={[cluster.longitude, cluster.latitude]}
                   allowOverlap
-                  anchor={{ x: 0.5, y: 0.55 }}
+                  anchor={{ x: 0.5, y: 0.38 }}
                 >
                   <TripPinView
                     trip={m.trip}
@@ -236,11 +272,12 @@ export default function AbroadsterMap({
                 coordinate={[cluster.longitude, cluster.latitude]}
                 allowOverlap
                 isSelected={selected || Boolean(m.person.isCurrentUser)}
-                anchor={{ x: 0.5, y: 0.55 }}
+                anchor={{ x: 0.5, y: 0.38 }}
               >
                 <PersonPinView
                   person={m.person}
                   selected={selected}
+                  compact={looseClustering}
                   onPress={() => onPersonPress(m.person)}
                 />
               </MarkerView>
@@ -252,7 +289,7 @@ export default function AbroadsterMap({
               key={cluster.id}
               coordinate={[cluster.longitude, cluster.latitude]}
               allowOverlap
-              anchor={{ x: 0.5, y: 0.55 }}
+              anchor={{ x: 0.5, y: 0.38 }}
             >
               <ClusterPinView
                 cluster={cluster}

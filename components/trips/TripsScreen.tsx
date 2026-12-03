@@ -33,8 +33,18 @@ import { getUserById } from '../../data/mockMapData';
 import type { UserProfile } from '../../data/types';
 import { CalendarRangeModal } from './CalendarRangeModal';
 import { CountryFilterModal } from './CountryFilterModal';
+import { EmptyFriendsTripsOverlay } from './EmptyFriendsTripsOverlay';
 import { TripCard } from './TripCard';
 import { TripDetailSheet } from './TripDetailSheet';
+import { TourTarget } from '../onboarding/TourTarget';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
 
 const CREATE_PLANE = require('../../assets/trips/create-plane.png');
 const GLOBE = require('../../assets/trips/globe.png');
@@ -47,8 +57,14 @@ interface TripsScreenProps {
   onCreateTrip?: () => void;
   onOpenAlbum?: (trip: ChatTrip) => void;
   onAirMail?: (userId: string) => void;
+  /** Open notifications with suggested friends expanded. */
+  onOpenSuggestedFriends?: () => void;
+  /** Open the Draft trip schedule (My trips + schedule screen). */
+  onOpenDraftSchedule?: () => void;
   /** Bump to open Friends tab filtered to this weekend’s friend trips. */
   weekendFriendsFocusToken?: number;
+  /** Force My trips tab (e.g. when opening draft schedule). */
+  forceMineTabToken?: number;
 }
 
 export function TripsScreen({
@@ -56,7 +72,10 @@ export function TripsScreen({
   onCreateTrip,
   onOpenAlbum,
   onAirMail,
+  onOpenSuggestedFriends,
+  onOpenDraftSchedule,
   weekendFriendsFocusToken,
+  forceMineTabToken,
 }: TripsScreenProps) {
   const insets = useSafeAreaInsets();
   const topPad =
@@ -82,12 +101,41 @@ export function TripsScreen({
   const [selectedTrip, setSelectedTrip] = useState<ChatTrip | null>(null);
   const [profileUser, setProfileUser] = useState<UserProfile | null>(null);
   const [showProfile, setShowProfile] = useState(false);
+  const [hasDraftTrips, setHasDraftTrips] = useState(false);
+  const draftGlow = useSharedValue(0);
+
+  const draftEntryLabel = me?.semester?.trim()
+    ? `Draft ${me.semester.trim()} trip schedule`
+    : 'Draft trip schedule';
+
+  useEffect(() => {
+    draftGlow.value = withRepeat(
+      withSequence(
+        withTiming(1, { duration: 900, easing: Easing.inOut(Easing.quad) }),
+        withTiming(0.25, { duration: 900, easing: Easing.inOut(Easing.quad) }),
+      ),
+      -1,
+      false,
+    );
+  }, [draftGlow]);
+
+  const draftGlowStyle = useAnimatedStyle(() => ({
+    shadowOpacity: 0.25 + draftGlow.value * 0.35,
+    transform: [{ scale: 1 + draftGlow.value * 0.015 }],
+  }));
+
+  useEffect(() => {
+    if (!forceMineTabToken) return;
+    setFeedTab('mine');
+    setWeekendOnlyFocus(false);
+  }, [forceMineTabToken]);
 
   const refresh = useCallback(async () => {
     await initChat();
     const meProfile = await chatRepo.getMe();
     const feed = await chatRepo.listTripsFeed();
     const friends = await chatRepo.getFriendIds();
+    const drafts = await chatRepo.listMyTentativeTrips().catch(() => []);
     const map: Record<string, ChatProfile> = {};
     for (const t of feed) {
       for (const id of t.memberIds) {
@@ -101,14 +149,20 @@ export function TripsScreen({
     setTrips(feed);
     setFriendIds(friends);
     setProfiles(map);
+    setHasDraftTrips(drafts.length > 0);
   }, []);
 
   useEffect(() => {
     refresh();
+    let t: ReturnType<typeof setTimeout> | null = null;
     const unsub = subscribeChat(() => {
-      refresh();
+      if (t) clearTimeout(t);
+      t = setTimeout(() => {
+        refresh();
+      }, 700);
     });
     return () => {
+      if (t) clearTimeout(t);
       unsub();
     };
   }, [refresh]);
@@ -130,6 +184,8 @@ export function TripsScreen({
   const filtered = useMemo(() => {
     const friendSet = new Set(friendIds);
     return trips.filter((t) => {
+      // Draft schedule trips live only in Draft trip schedule UI.
+      if (t.status === 'tentative') return false;
       if (countries.length > 0 && !countries.includes(t.destinationCountry)) {
         return false;
       }
@@ -303,6 +359,12 @@ export function TripsScreen({
         ? schoolHome
         : schoolAbroad;
 
+  const showFriendsEmptyOverlay =
+    feedTab === 'friends' &&
+    !weekendOnlyFocus &&
+    sections.length === 0 &&
+    Boolean(onOpenSuggestedFriends);
+
   return (
     <View style={styles.root}>
       <ScrollView
@@ -311,23 +373,25 @@ export function TripsScreen({
       >
         <View style={styles.titleRow}>
           <Text style={styles.title}>Trips</Text>
-          <Pressable
-            style={styles.createWrap}
-            onPress={() => onCreateTrip?.()}
-          >
-            <Text style={styles.createText}>Create Trip</Text>
-            {/* Figma: 55px ring + 66px plane overlay (offset -9,-11) so arc sits on rim */}
-            <View style={styles.createIcon}>
-              <View style={styles.createCircle}>
-                <Ionicons name="add" size={30} color={colors.openJoin} />
+          <TourTarget id="trips.create" pad={4}>
+            <Pressable
+              style={styles.createWrap}
+              onPress={() => onCreateTrip?.()}
+            >
+              <Text style={styles.createText}>Create Trip</Text>
+              {/* Figma: 55px ring + 66px plane overlay (offset -9,-11) so arc sits on rim */}
+              <View style={styles.createIcon}>
+                <View style={styles.createCircle}>
+                  <Ionicons name="add" size={30} color={colors.openJoin} />
+                </View>
+                <Image
+                  source={CREATE_PLANE}
+                  style={styles.createPlane}
+                  resizeMode="contain"
+                />
               </View>
-              <Image
-                source={CREATE_PLANE}
-                style={styles.createPlane}
-                resizeMode="contain"
-              />
-            </View>
-          </Pressable>
+            </Pressable>
+          </TourTarget>
         </View>
 
         <View style={styles.tabRow}>
@@ -395,9 +459,40 @@ export function TripsScreen({
               </View>
             )}
           </View>
+          {onOpenDraftSchedule ? (
+            <Animated.View style={[styles.draftEntryWrap, draftGlowStyle]}>
+              <Pressable
+                style={styles.draftEntry}
+                onPress={() => {
+                  setFeedTab('mine');
+                  setWeekendOnlyFocus(false);
+                  onOpenDraftSchedule();
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={draftEntryLabel}
+              >
+                <Ionicons name="add-circle" size={20} color={colors.white} />
+                <Text style={styles.draftEntryText} numberOfLines={1}>
+                  {draftEntryLabel}
+                </Text>
+                <View style={styles.draftNewBadge}>
+                  <Text style={styles.draftNewText}>NEW</Text>
+                </View>
+                {hasDraftTrips ? (
+                  <Ionicons name="chevron-forward" size={18} color={colors.white} />
+                ) : null}
+              </Pressable>
+            </Animated.View>
+          ) : null}
         </View>
 
-        {sections.length === 0 ? (
+        {showFriendsEmptyOverlay ? (
+          <View style={styles.emptyFriendsSlot}>
+            <EmptyFriendsTripsOverlay
+              onFindFriends={() => onOpenSuggestedFriends?.()}
+            />
+          </View>
+        ) : sections.length === 0 ? (
           <Text style={styles.empty}>
             {feedTab === 'mine'
               ? 'You don’t have any trips yet. Tap Create Trip to plan one.'
@@ -589,6 +684,41 @@ function FilterPill({
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.brandCream },
+  draftEntryWrap: {
+    marginTop: 10,
+    borderRadius: 14,
+    shadowColor: colors.brandTeal,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 0 },
+    elevation: 4,
+  },
+  draftEntry: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: colors.brandTeal,
+    borderRadius: 14,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+  },
+  draftEntryText: {
+    flex: 1,
+    fontFamily: fonts.bold,
+    fontSize: 15,
+    color: colors.white,
+  },
+  draftNewBadge: {
+    backgroundColor: '#E11D48',
+    borderRadius: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+  },
+  draftNewText: {
+    fontFamily: fonts.extraBold,
+    fontSize: 10,
+    color: colors.white,
+    letterSpacing: 0.4,
+  },
   titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -790,5 +920,10 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     color: colors.textMuted,
     fontFamily: fonts.regular,
+  },
+  emptyFriendsSlot: {
+    minHeight: 520,
+    marginTop: 8,
+    overflow: 'hidden',
   },
 });

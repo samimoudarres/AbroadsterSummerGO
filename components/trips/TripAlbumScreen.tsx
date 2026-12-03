@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -17,7 +18,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import * as FileSystem from 'expo-file-system/legacy';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors, fonts } from '../../constants/theme';
+import { BRAND_TEAL, colors, fonts } from '../../constants/theme';
 import type { AlbumPhoto, ChatProfile, ChatTrip } from '../../data/chatTypes';
 import { chatRepo, initChat, isOwnSender, isTripParticipant, subscribeChat } from '../../lib/chat/repository';
 import { copyText } from '../../lib/clipboard';
@@ -48,6 +49,10 @@ import { InviteTravelersSheet } from './InviteTravelersSheet';
 
 const GRID = 3;
 const GAP = 1.5;
+
+function qDebounceMs(q: string) {
+  return q.trim() ? 220 : 0;
+}
 
 interface TripAlbumScreenProps {
   tripId: string;
@@ -104,6 +109,7 @@ export function TripAlbumScreen({
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const [pendingUris, setPendingUris] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
+  const [pickingPhotos, setPickingPhotos] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<{
     done: number;
     total: number;
@@ -185,12 +191,12 @@ export function TripAlbumScreen({
           : '',
       )
       .filter((u) => /^https?:\/\//i.test(u));
+    // Free-plan egress: prefetch a small window once (no dual RN+expo warm of 40 full originals).
     if (thumbUrls.length) {
-      for (const u of thumbUrls.slice(0, 30)) {
-        void Image.prefetch(u).catch(() => {});
-      }
       void import('expo-image')
-        .then(({ Image: ExpoImage }) => ExpoImage.prefetch(thumbUrls.slice(0, 40)))
+        .then(({ Image: ExpoImage }) =>
+          ExpoImage.prefetch(thumbUrls.slice(0, 12)),
+        )
         .catch(() => {});
     }
 
@@ -262,7 +268,7 @@ export function TripAlbumScreen({
   useEffect(() => {
     if (!isMember) return;
     let cancelled = false;
-    (async () => {
+    const t = setTimeout(async () => {
       const q = inviteQuery.trim();
       const raw = q
         ? await chatRepo.searchUsers(q)
@@ -272,30 +278,44 @@ export function TripAlbumScreen({
       const filtered = raw
         .filter((u) => !memberIds.has(u.id) && !pendingIds.has(u.id))
         .slice(0, 4);
-      const resolved = await Promise.all(filtered.map((p) => withResolvedAvatar(p)));
+      const resolved = await Promise.all(
+        filtered.map((p) => withResolvedAvatar(p)),
+      );
       if (!cancelled) setInviteHits(resolved);
-    })();
+    }, qDebounceMs(inviteQuery));
     return () => {
       cancelled = true;
+      clearTimeout(t);
     };
   }, [inviteQuery, isMember, trip?.memberIds, trip?.pendingInviteeIds]);
 
   const pickPhotos = async () => {
-    const assets = await pickExtraFromLibrary(100);
-    if (!assets.length) {
-      Alert.alert(
-        'Photos',
-        'No photos selected. Allow photo library access in Settings if you blocked it.',
-      );
-      return;
+    if (pickingPhotos || uploading) return;
+    try {
+      const assets = await pickExtraFromLibrary(100);
+      if (!assets.length) {
+        Alert.alert(
+          'Photos',
+          'No photos selected. Allow photo library access in Settings if you blocked it.',
+        );
+        return;
+      }
+      // Show progress immediately after the gallery closes (no artificial wait).
+      setPickingPhotos(true);
+      setUploadProgress({ done: 0, total: assets.length });
+      const uris = assets
+        .map((a) => (typeof a.uri === 'string' ? a.uri : ''))
+        .filter(Boolean);
+      // Yield once so the overlay can paint before we touch state with many URIs.
+      await new Promise<void>((r) => requestAnimationFrame(() => r()));
+      setPendingUris((prev) => {
+        const room = Math.max(0, 100 - prev.length);
+        return [...prev, ...uris.slice(0, room)];
+      });
+    } finally {
+      setPickingPhotos(false);
+      if (!uploading) setUploadProgress(null);
     }
-    const uris = assets
-      .map((a) => (typeof a.uri === 'string' ? a.uri : ''))
-      .filter(Boolean);
-    setPendingUris((prev) => {
-      const room = Math.max(0, 100 - prev.length);
-      return [...prev, ...uris.slice(0, room)];
-    });
   };
 
   const confirmUpload = async () => {
@@ -304,18 +324,19 @@ export function TripAlbumScreen({
     const uris = [...pendingUris];
     const count = uris.length;
     setUploadProgress({ done: 0, total: count });
-    // Clear preview thumbs immediately so we don't keep 100 bitmaps in memory
+    // Clear preview thumbs immediately so we don't keep bitmaps in memory
     setPendingUris([]);
     try {
       await chatRepo.uploadTripAlbumPhotos(trip.id, uris, {
         onProgress: (done, total) => setUploadProgress({ done, total }),
       });
-      await refresh();
+      // Refresh in background — don't block the success alert on a full reload.
+      void refresh();
       Alert.alert(
         'Photos uploaded',
         `${count} photo${count === 1 ? '' : 's'} added to the album.`,
       );
-      await presentLocalNotification({
+      void presentLocalNotification({
         title: 'Album updated',
         body: `You uploaded ${count} photo${count === 1 ? '' : 's'} to ${trip.destinationCity}.`,
         data: { tripId: trip.id, kind: 'album_photos_uploaded' },
@@ -796,7 +817,11 @@ export function TripAlbumScreen({
               ) : (
                 <>
                   <Ionicons name="checkmark-circle" size={16} color={colors.white} />
-                  <Text style={styles.joinWideText}>Accept invite</Text>
+                  <Text style={styles.joinWideText}>
+                    {trip.status === 'tentative'
+                      ? 'Join trip plans'
+                      : 'Accept invite'}
+                  </Text>
                 </>
               )}
             </Pressable>
@@ -817,7 +842,9 @@ export function TripAlbumScreen({
               ) : (
                 <>
                   <Ionicons name="airplane" size={16} color={colors.white} />
-                  <Text style={styles.joinWideText}>Join this trip</Text>
+                  <Text style={styles.joinWideText}>
+                    {trip.status === 'tentative' ? 'Join trip plans' : 'Join this trip'}
+                  </Text>
                 </>
               )}
             </Pressable>
@@ -876,10 +903,10 @@ export function TripAlbumScreen({
                   >
                     {pendingUris.slice(0, 8).map((uri, i) => (
                       <View key={`${uri}-${i}`} style={styles.pendingThumbWrap}>
-                        <CachedImage
-                          source={toImageSource(uri) as any}
+                        <Image
+                          source={{ uri }}
                           style={styles.pendingThumb}
-                          contentFit="cover"
+                          resizeMode="cover"
                         />
                         <Pressable
                           style={styles.pendingRemove}
@@ -1283,6 +1310,57 @@ export function TripAlbumScreen({
           }
         }}
       />
+
+      <Modal
+        visible={pickingPhotos || uploading}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+      >
+        <View style={styles.uploadOverlay}>
+          <View style={styles.uploadOverlayCard}>
+            <ActivityIndicator color={BRAND_TEAL} size="large" />
+            <Text style={styles.uploadOverlayTitle}>
+              {pickingPhotos
+                ? uploadProgress?.total
+                  ? `Preparing ${uploadProgress.total} photo${uploadProgress.total === 1 ? '' : 's'}…`
+                  : 'Preparing photos…'
+                : uploadProgress
+                  ? `Uploading ${uploadProgress.done}/${uploadProgress.total}`
+                  : 'Uploading photos…'}
+            </Text>
+            <Text style={styles.uploadOverlayBody}>
+              {pickingPhotos
+                ? 'Almost ready — you can upload as soon as this finishes.'
+                : 'Keep the app open until this finishes.'}
+            </Text>
+            {(pickingPhotos || uploading) &&
+            uploadProgress &&
+            uploadProgress.total > 0 ? (
+              <View style={styles.uploadTrack}>
+                <View
+                  style={[
+                    styles.uploadFill,
+                    {
+                      width: `${
+                        pickingPhotos
+                          ? 35
+                          : Math.min(
+                              100,
+                              Math.round(
+                                (uploadProgress.done / uploadProgress.total) *
+                                  100,
+                              ),
+                            )
+                      }%`,
+                    },
+                  ]}
+                />
+              </View>
+            ) : null}
+          </View>
+        </View>
+      </Modal>
     </View>
     </SwipeBackScreen>
   );
@@ -1683,6 +1761,50 @@ const styles = StyleSheet.create({
     fontFamily: fonts.extraBold,
     fontSize: 14,
     color: colors.programBlue,
+  },
+  uploadOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 28,
+  },
+  uploadOverlayCard: {
+    width: '100%',
+    maxWidth: 320,
+    backgroundColor: '#fff',
+    borderRadius: 18,
+    paddingVertical: 28,
+    paddingHorizontal: 22,
+    alignItems: 'center',
+    gap: 10,
+  },
+  uploadOverlayTitle: {
+    fontFamily: fonts.bold,
+    fontSize: 17,
+    color: colors.black,
+    textAlign: 'center',
+    marginTop: 6,
+  },
+  uploadOverlayBody: {
+    fontFamily: fonts.regular,
+    fontSize: 13,
+    color: colors.textMuted,
+    textAlign: 'center',
+    lineHeight: 18,
+  },
+  uploadTrack: {
+    marginTop: 8,
+    alignSelf: 'stretch',
+    height: 8,
+    borderRadius: 99,
+    backgroundColor: 'rgba(23,88,100,0.12)',
+    overflow: 'hidden',
+  },
+  uploadFill: {
+    height: '100%',
+    backgroundColor: BRAND_TEAL,
+    borderRadius: 99,
   },
   uploadProgressText: {
     fontFamily: fonts.bold,

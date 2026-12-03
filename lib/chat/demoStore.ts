@@ -24,7 +24,6 @@ import type {
 } from '../../data/chatTypes';
 import { shortWeekdayRange, toLocalISODate, tripChatTitle, weekendContaining } from '../trips/dates';
 import { FEED_PHOTOS, usablePostPhotos } from '../feed/feedPhotos';
-import { scoreHomeFeedPost } from '../feed/homeFeedRank';
 import { ALBUM_PLACEHOLDER_PHOTOS } from '../trips/albumPlaceholders';
 import { lookupTripCoords } from '../tripCoords';
 import {
@@ -157,6 +156,39 @@ const DEMO_PROFILES_RAW = [
     homeAccent: '#BF5700',
     abroadAccent: '#9B51E0',
   },
+  {
+    id: 'user-nora',
+    firstName: 'Nora',
+    lastName: 'Kim',
+    fullName: 'Nora Kim',
+    avatar: require('../../assets/avatars/emily.png'),
+    homeUniversity: 'Northwestern',
+    studyAbroadProgram: 'NYU in London',
+    homeAccent: '#4E2A84',
+    abroadAccent: '#9B51E0',
+  },
+  {
+    id: 'user-caleb',
+    firstName: 'Caleb',
+    lastName: 'Ortiz',
+    fullName: 'Caleb Ortiz',
+    avatar: require('../../assets/avatars/jack.png'),
+    homeUniversity: 'UT Austin',
+    studyAbroadProgram: 'NYU in London',
+    homeAccent: '#BF5700',
+    abroadAccent: '#9B51E0',
+  },
+  {
+    id: 'user-priya',
+    firstName: 'Priya',
+    lastName: 'Shah',
+    fullName: 'Priya Shah',
+    avatar: require('../../assets/avatars/chelsea.png'),
+    homeUniversity: 'UCLA',
+    studyAbroadProgram: 'NYU in London',
+    homeAccent: '#2774AE',
+    abroadAccent: '#9B51E0',
+  },
 ] as const satisfies ReadonlyArray<
   Omit<
     ChatProfile,
@@ -170,11 +202,93 @@ const DEMO_PROFILES_RAW = [
   >
 >;
 
+const DEMO_BUCKETS: Record<
+  string,
+  NonNullable<ChatProfile['travelBucket']>
+> = {
+  [DEMO_ME_ID]: [
+    { cityName: 'Paris', countryName: 'France' },
+    { cityName: 'Barcelona', countryName: 'Spain' },
+    { cityName: 'Amsterdam', countryName: 'Netherlands' },
+  ],
+  'user-marcos': [
+    { cityName: 'Lisbon', countryName: 'Portugal' },
+    { cityName: 'Barcelona', countryName: 'Spain' },
+  ],
+  'user-emily-lloyd': [
+    { cityName: 'Paris', countryName: 'France' },
+    { cityName: 'Rome', countryName: 'Italy' },
+    { cityName: 'Barcelona', countryName: 'Spain' },
+  ],
+  'user-chelsea': [
+    { cityName: 'Amsterdam', countryName: 'Netherlands' },
+    { cityName: 'Berlin', countryName: 'Germany' },
+  ],
+  'user-jack': [
+    { cityName: 'Paris', countryName: 'France' },
+    { cityName: 'Lisbon', countryName: 'Portugal' },
+  ],
+  'user-luke': [
+    { cityName: 'Barcelona', countryName: 'Spain' },
+    { cityName: 'Madrid', countryName: 'Spain' },
+  ],
+  'user-emily': [
+    { cityName: 'Paris', countryName: 'France' },
+    { cityName: 'Nice', countryName: 'France' },
+  ],
+  'user-sebastian': [
+    { cityName: 'Rome', countryName: 'Italy' },
+    { cityName: 'Florence', countryName: 'Italy' },
+  ],
+  'user-mia': [
+    { cityName: 'Amsterdam', countryName: 'Netherlands' },
+    { cityName: 'Paris', countryName: 'France' },
+  ],
+  'user-emily-boyce': [
+    { cityName: 'Barcelona', countryName: 'Spain' },
+    { cityName: 'Paris', countryName: 'France' },
+  ],
+  'user-nora': [
+    { cityName: 'Paris', countryName: 'France' },
+    { cityName: 'Amsterdam', countryName: 'Netherlands' },
+    { cityName: 'Barcelona', countryName: 'Spain' },
+  ],
+  'user-caleb': [
+    { cityName: 'Barcelona', countryName: 'Spain' },
+    { cityName: 'Lisbon', countryName: 'Portugal' },
+  ],
+  'user-priya': [
+    { cityName: 'Rome', countryName: 'Italy' },
+    { cityName: 'Paris', countryName: 'France' },
+  ],
+};
+
+const DEMO_KNOWN: Record<string, number> = {
+  [DEMO_ME_ID]: 2,
+  'user-marcos': 1,
+  'user-emily-lloyd': 3,
+  'user-chelsea': 8,
+  'user-jack': 0,
+  'user-luke': 2,
+  'user-emily': 12,
+  'user-sebastian': 5,
+  'user-mia': 1,
+  'user-emily-boyce': 0,
+  'user-nora': 1,
+  'user-caleb': 2,
+  'user-priya': 0,
+};
+
 const DEMO_PROFILES: ChatProfile[] = DEMO_PROFILES_RAW.map((p) => ({
   ...p,
   semester: 'Fall 2026',
   hostCity: 'London',
   hostCountry: 'United Kingdom',
+  friendsKnownCount: DEMO_KNOWN[p.id] ?? 2,
+  travelBucket: DEMO_BUCKETS[p.id] ?? [
+    { cityName: 'Paris', countryName: 'France' },
+    { cityName: 'Barcelona', countryName: 'Spain' },
+  ],
   citiesVisited: 5,
   countriesVisited: 3,
   explorerScoreMiles: 0,
@@ -202,13 +316,15 @@ function refreshExplorerScores(
       studyAbroadProgram: p.studyAbroadProgram,
       hostCity: p.hostCity,
       hostCountry: p.hostCountry,
-      trips: mine.map((t) => ({
-        status: t.status,
-        destinationCity: t.destinationCity,
-        destinationCountry: t.destinationCountry,
-        latitude: t.latitude,
-        longitude: t.longitude,
-      })),
+      trips: mine
+        .filter((t) => t.status === 'upcoming' || t.status === 'planning')
+        .map((t) => ({
+          status: t.status as 'upcoming' | 'planning',
+          destinationCity: t.destinationCity,
+          destinationCountry: t.destinationCountry,
+          latitude: t.latitude,
+          longitude: t.longitude,
+        })),
     });
   }
 }
@@ -1125,6 +1241,16 @@ async function persist() {
 
 export async function loadDemoState(): Promise<DemoState> {
   if (memory) return memory;
+  // Production apps must not hydrate persisted offline demo directory from disk.
+  try {
+    const { hasSupabase } = await import('../supabase');
+    if (hasSupabase) {
+      memory = buildSeed();
+      return memory;
+    }
+  } catch {
+    // fall through to normal hydrate
+  }
   const seed = buildSeed();
   try {
     const raw =
@@ -1549,12 +1675,15 @@ export function ensureDemoMeHostPassport(): void {
 }
 
 function ensureDemoSchoolCommunity(
-  kind: 'home' | 'abroad',
+  kind: 'home' | 'abroad' | 'city',
   name: string,
 ): boolean {
   if (!memory || !name.trim()) return false;
   const trimmed = name.trim();
-  const visual = resolveSchoolVisual({ name: trimmed });
+  const visual =
+    kind === 'city'
+      ? { accent: '#175864', logoUrl: null as string | null }
+      : resolveSchoolVisual({ name: trimmed });
   let community = memory.communities.find((c) => c.kind === kind);
   let dirty = false;
 
@@ -1633,6 +1762,13 @@ export function syncDemoMeCommunitiesToProfile(opts?: {
   if (!me) return;
 
   let dirty = false;
+  const cityName =
+    (me.hostCity || '').split(',')[0]?.trim() ||
+    getProgramByName(me.studyAbroadProgram || '')?.city ||
+    '';
+  if (cityName) {
+    dirty = ensureDemoSchoolCommunity('city', cityName) || dirty;
+  }
   if (me.studyAbroadProgram?.trim()) {
     dirty = ensureDemoSchoolCommunity('abroad', me.studyAbroadProgram) || dirty;
   }
@@ -1640,11 +1776,19 @@ export function syncDemoMeCommunitiesToProfile(opts?: {
     dirty = ensureDemoSchoolCommunity('home', me.homeUniversity) || dirty;
   }
 
-  // Drop extra home/abroad pills that are not the user's schools
+  // Drop extra home/abroad/city pills that are not the user's schools/city
   const keepIds = new Set(
     memory.communities
-      .filter((c) => c.kind === 'home' || c.kind === 'abroad')
+      .filter(
+        (c) => c.kind === 'home' || c.kind === 'abroad' || c.kind === 'city',
+      )
       .filter((c) => {
+        if (c.kind === 'city') {
+          return (
+            !cityName ||
+            c.name.trim().toLowerCase() === cityName.trim().toLowerCase()
+          );
+        }
         if (c.kind === 'abroad') {
           return (
             !me.studyAbroadProgram?.trim() ||
@@ -1661,17 +1805,19 @@ export function syncDemoMeCommunitiesToProfile(opts?: {
   );
   const before = memory.communities.length;
   memory.communities = memory.communities.filter((c) => {
-    if (c.kind !== 'home' && c.kind !== 'abroad') return true;
+    if (c.kind !== 'home' && c.kind !== 'abroad' && c.kind !== 'city') {
+      return true;
+    }
     return keepIds.has(c.id);
   });
   if (memory.communities.length !== before) dirty = true;
 
-  // Abroad first, then home — matches live pill order
+  // City first, then abroad, then home — matches live pill order
+  const kindOrder = (k: string) =>
+    k === 'city' ? 0 : k === 'abroad' ? 1 : 2;
   memory.communities.sort((a, b) => {
     if (a.kind === b.kind) return 0;
-    if (a.kind === 'abroad') return -1;
-    if (b.kind === 'abroad') return 1;
-    return 0;
+    return kindOrder(a.kind) - kindOrder(b.kind);
   });
 
   if (dirty) {
@@ -1848,7 +1994,9 @@ export const demoChat = {
         : null;
       if (
         community &&
-        (community.kind === 'home' || community.kind === 'abroad') &&
+        (community.kind === 'home' ||
+          community.kind === 'abroad' ||
+          community.kind === 'city') &&
         !ch?.tripId
       ) {
         const sender = state().profiles.find((p) => p.id === msg.senderId);
@@ -2068,7 +2216,6 @@ export const demoChat = {
 
   async listHomeFeed(limit = 30, offset = 0): Promise<FeedPost[]> {
     await loadDemoState();
-    const me = state().profiles.find((p) => p.id === DEMO_ME_ID)!;
     const friends = new Set(state().friendships[DEMO_ME_ID] ?? []);
     const blocked = new Set(state().blockedUserIds ?? []);
     const myCommunityIds = new Set(
@@ -2076,51 +2223,47 @@ export const demoChat = {
         .filter(([, ids]) => ids.includes(DEMO_ME_ID))
         .map(([cid]) => cid),
     );
-    const scored = state().posts.map((p) => {
-      if (blocked.has(p.authorId)) return null;
-      const audience = p.audience ?? 'all';
-      const iFollowAuthor = friends.has(p.authorId);
-      const canSee =
-        p.authorId === DEMO_ME_ID ||
-        (iFollowAuthor && (audience === 'all' || audience === 'friends')) ||
-        (audience === 'communities' &&
-          (p.audienceCommunityIds ?? []).some((id) => myCommunityIds.has(id)));
-      if (!canSee) return null;
+    const visible = state().posts
+      .map((p) => {
+        if (blocked.has(p.authorId)) return null;
+        const audience = p.audience ?? 'all';
+        const iFollowAuthor = friends.has(p.authorId);
+        const canSee =
+          p.authorId === DEMO_ME_ID ||
+          audience === 'all' ||
+          (audience === 'friends' && iFollowAuthor) ||
+          (audience === 'communities' &&
+            (p.audienceCommunityIds ?? []).some((id) =>
+              myCommunityIds.has(id),
+            ));
+        if (!canSee) return null;
 
-      const author = state().profiles.find((x) => x.id === p.authorId);
-      const stamps = state().postStamps[p.id] ?? [];
-      const comments = state().postComments?.[p.id] ?? [];
-      const lastComment = comments[comments.length - 1];
-      const post: FeedPost = {
-        ...p,
-        stampCount: stamps.length,
-        iStamped: stamps.includes(DEMO_ME_ID),
-        stamperPreviewIds: stamps.slice(0, 3),
-        photoUrls: usablePostPhotos(p.id, p.photoUrls),
-        displayMode: p.displayMode ?? 'carousel',
-        commentCount: comments.length,
-        commentPreviewBody: lastComment?.body ?? p.commentPreviewBody ?? null,
-        commentPreviewAuthor:
-          state().profiles.find((x) => x.id === lastComment?.authorId)
-            ?.fullName ??
-          p.commentPreviewAuthor ??
-          null,
-      };
-      const score = scoreHomeFeedPost(post, author, {
-        meId: DEMO_ME_ID,
-        me,
-        friendIds: friends,
-      });
-      return { post, score };
-    }).filter(Boolean) as Array<{ post: FeedPost; score: number }>;
-    // Most relevant + most recent first
-    scored.sort(
+        const stamps = state().postStamps[p.id] ?? [];
+        const comments = state().postComments?.[p.id] ?? [];
+        const lastComment = comments[comments.length - 1];
+        const post: FeedPost = {
+          ...p,
+          stampCount: stamps.length,
+          iStamped: stamps.includes(DEMO_ME_ID),
+          stamperPreviewIds: stamps.slice(0, 3),
+          photoUrls: usablePostPhotos(p.id, p.photoUrls),
+          displayMode: p.displayMode ?? 'carousel',
+          commentCount: comments.length,
+          commentPreviewBody: lastComment?.body ?? p.commentPreviewBody ?? null,
+          commentPreviewAuthor:
+            state().profiles.find((x) => x.id === lastComment?.authorId)
+              ?.fullName ??
+            p.commentPreviewAuthor ??
+            null,
+        };
+        return post;
+      })
+      .filter(Boolean) as FeedPost[];
+    visible.sort(
       (a, b) =>
-        b.score - a.score ||
-        new Date(b.post.createdAt).getTime() -
-          new Date(a.post.createdAt).getTime(),
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
     );
-    return scored.slice(offset, offset + limit).map((s) => s.post);
+    return visible.slice(offset, offset + limit);
   },
 
   async createPost(input: CreatePostInput): Promise<FeedPost> {
@@ -2454,6 +2597,7 @@ export const demoChat = {
     for (const al of state().albums) {
       const trip = state().trips.find((t) => t.id === al.tripId);
       if (!trip) continue;
+      if (trip.status === 'tentative') continue;
       if (!trip.memberIds.includes(userId) && trip.ownerId !== userId) continue;
       const end = (trip.dateEnd || trip.dateStart || '').slice(0, 10);
       const hasPhotos =
@@ -2643,6 +2787,116 @@ export const demoChat = {
     }
     await persist();
     emit();
+  },
+
+  async createTentativeTrip(
+    input: import('../../data/chatTypes').CreateTentativeTripInput & {
+      dateLabel?: string | null;
+    },
+  ): Promise<ChatTrip> {
+    const base = await this.createTrip({
+      destinationCity: input.destinationCity,
+      destinationCountry: input.destinationCountry,
+      latitude: input.latitude,
+      longitude: input.longitude,
+      dateStart: input.dateStart,
+      dateEnd: input.dateEnd,
+      dateLabel: input.dateLabel,
+      description: input.description,
+      openToJoin: false,
+      maxMembers: input.maxMembers,
+      inviteeIds: input.inviteeIds,
+      notifyFriends: false,
+    });
+    await loadDemoState();
+    const t = state().trips.find((x) => x.id === base.id);
+    if (t) {
+      t.status = 'tentative';
+      t.openToJoin = false;
+      await persist();
+    }
+    return { ...base, status: 'tentative', openToJoin: false };
+  },
+
+  async updateTentativeTrip(
+    tripId: string,
+    input: import('../../data/chatTypes').CreateTentativeTripInput & {
+      dateLabel?: string | null;
+    },
+  ): Promise<ChatTrip> {
+    await loadDemoState();
+    const t = state().trips.find((x) => x.id === tripId);
+    if (!t || t.status !== 'tentative') {
+      throw new Error('Draft trip not found');
+    }
+    t.destinationCity = input.destinationCity.trim();
+    t.destinationCountry = (input.destinationCountry || '').trim();
+    t.latitude = input.latitude ?? null;
+    t.longitude = input.longitude ?? null;
+    t.dateStart = input.dateStart;
+    t.dateEnd = input.dateEnd;
+    t.dateLabel =
+      input.dateLabel ||
+      shortWeekdayRange(input.dateStart, input.dateEnd, '') ||
+      t.dateLabel;
+    t.description = input.description?.trim() || null;
+    t.maxMembers = input.maxMembers ?? null;
+    t.openToJoin = false;
+    t.pendingInviteeIds = [...input.inviteeIds];
+    await persist();
+    return enrichTripAlbum(t);
+  },
+
+  async listMyTentativeTrips(): Promise<ChatTrip[]> {
+    await loadDemoState();
+    return state()
+      .trips.filter(
+        (t) =>
+          t.status === 'tentative' &&
+          (t.ownerId === DEMO_ME_ID || t.memberIds.includes(DEMO_ME_ID)),
+      )
+      .map((t) => enrichTripAlbum(t))
+      .sort((a, b) =>
+        (a.dateStart || '').localeCompare(b.dateStart || ''),
+      );
+  },
+
+  async publishTentativeTrip(
+    input: import('../../data/chatTypes').PublishTentativeTripInput,
+  ): Promise<ChatTrip> {
+    await loadDemoState();
+    const t = state().trips.find((x) => x.id === input.tripId);
+    if (!t || t.status !== 'tentative') {
+      throw new Error('Draft trip not found');
+    }
+    t.status = 'planning';
+    t.openToJoin = input.openToJoin;
+    t.maxMembers = input.maxMembers ?? null;
+    for (const inviteeId of input.inviteeIds) {
+      if (inviteeId === DEMO_ME_ID) continue;
+      if (!(t.pendingInviteeIds ?? []).includes(inviteeId)) {
+        t.pendingInviteeIds = [...(t.pendingInviteeIds ?? []), inviteeId];
+      }
+      await this.inviteToTrip(t.id, inviteeId);
+    }
+    if (input.notifyFriends) {
+      const me = state().profiles.find((p) => p.id === DEMO_ME_ID)!;
+      for (const [userId, friendIds] of Object.entries(state().friendships)) {
+        if (userId === DEMO_ME_ID) continue;
+        if (!(friendIds as string[]).includes(DEMO_ME_ID)) continue;
+        state().notifications.push({
+          id: id('notif'),
+          userId,
+          kind: 'trip_created',
+          title: 'New trip',
+          body: `${me.fullName} is planning a trip to ${t.destinationCity}`,
+          data: { tripId: t.id, ownerId: DEMO_ME_ID },
+          createdAt: new Date().toISOString(),
+        });
+      }
+    }
+    await persist();
+    return enrichTripAlbum(t);
   },
 
   async createTrip(input: CreateTripInput): Promise<ChatTrip> {
@@ -3033,13 +3287,9 @@ export const demoChat = {
       );
       if (row) row.sortOrder = i;
     });
-    refreshProfilePassportCounts(
-      state().profiles,
-      state().passportUnlocks,
-      state().passportCities,
-    );
+    // Counts unchanged by reorder — skip refreshProfilePassportCounts + emit
+    // so Profile/Home don't reload and wipe UI mid-drag.
     await persist();
-    emit();
   },
 
   async addPassportCity(input: {
@@ -3723,6 +3973,47 @@ export const demoChat = {
       profilesById,
       citiesOf,
       myCities,
+      limit,
+    });
+  },
+
+  async saveMatchPreferences(input: {
+    semester: string;
+    friendsKnownCount: number;
+    travelBucket: NonNullable<ChatProfile['travelBucket']>;
+  }) {
+    await loadDemoState();
+    const me = state().profiles.find((p) => p.id === DEMO_ME_ID);
+    if (!me) throw new Error('Demo profile missing');
+    me.semester = input.semester;
+    me.friendsKnownCount = input.friendsKnownCount;
+    me.travelBucket = input.travelBucket;
+    await persist();
+    emit();
+    return this.getMe();
+  },
+
+  async matchFriendCandidates(
+    limit: number,
+    scorer: typeof import('../social/friendMatch').scoreFriendMatches,
+  ) {
+    await loadDemoState();
+    const me = await this.getMe();
+    const friendIds = await this.getFriendIds();
+    const candidateBuckets = new Map<
+      string,
+      NonNullable<ChatProfile['travelBucket']>
+    >();
+    for (const p of state().profiles) {
+      if (p.travelBucket?.length) candidateBuckets.set(p.id, p.travelBucket);
+    }
+    return scorer({
+      me,
+      myBucket: me.travelBucket ?? [],
+      candidates: state().profiles,
+      candidateBuckets,
+      friendIds,
+      blockedIds: state().blockedUserIds ?? [],
       limit,
     });
   },

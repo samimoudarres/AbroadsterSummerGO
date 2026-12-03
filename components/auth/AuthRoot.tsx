@@ -16,6 +16,9 @@ export function AuthRoot() {
     rememberedIdentifier,
     passwordRecovery,
     clearPasswordRecovery,
+    enterGuest,
+    guestSignupRequested,
+    clearGuestSignupRequest,
   } = useAuth();
   const [screen, setScreen] = useState<AuthScreen>('welcome');
   const [loginBanner, setLoginBanner] = useState<string | null>(null);
@@ -26,6 +29,13 @@ export function AuthRoot() {
       setScreen('reset-password');
     }
   }, [passwordRecovery]);
+
+  useEffect(() => {
+    if (guestSignupRequested) {
+      setScreen('signup');
+      clearGuestSignupRequest();
+    }
+  }, [guestSignupRequested, clearGuestSignupRequest]);
 
   if (!ready) {
     return (
@@ -103,6 +113,7 @@ export function AuthRoot() {
     <WelcomeScreen
       onCreateAccount={() => setScreen('signup')}
       onLogin={() => setScreen('login')}
+      onContinueAsGuest={() => enterGuest()}
     />
   );
 }

@@ -13,6 +13,7 @@ type NotifRow = {
 
 let started = false;
 let channel: { unsubscribe: () => void } | null = null;
+let notifyDebounce: ReturnType<typeof setTimeout> | null = null;
 const seenIds = new Set<string>();
 
 /**
@@ -48,7 +49,12 @@ export function startNotificationRealtimeBridge(userId: string): () => void {
           const first = seenIds.values().next().value;
           if (first) seenIds.delete(first);
         }
-        notifyChatListeners();
+        // Debounce bus notify — every INSERT used to refresh Home + Map + DMs.
+        if (notifyDebounce) clearTimeout(notifyDebounce);
+        notifyDebounce = setTimeout(() => {
+          notifyDebounce = null;
+          notifyChatListeners();
+        }, 1200);
         void presentLocalNotification({
           title: row.title,
           body: row.body ?? '',
@@ -65,6 +71,8 @@ export function startNotificationRealtimeBridge(userId: string): () => void {
   };
 
   return () => {
+    if (notifyDebounce) clearTimeout(notifyDebounce);
+    notifyDebounce = null;
     channel?.unsubscribe();
     channel = null;
     started = false;

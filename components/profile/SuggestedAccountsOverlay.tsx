@@ -83,6 +83,8 @@ export function SuggestedAccountsOverlay({
     if (busyId) return;
     setBusyId(userId);
     setAdded((prev) => ({ ...prev, [userId]: true }));
+    // Drop from the list immediately — already-friends shouldn't linger as suggestions.
+    setItems((prev) => prev.filter((x) => x.profile.id !== userId));
     try {
       await chatRepo.addFriend(userId);
     } catch {
@@ -91,6 +93,7 @@ export function SuggestedAccountsOverlay({
         delete next[userId];
         return next;
       });
+      void load();
     } finally {
       setBusyId(null);
     }
@@ -124,7 +127,7 @@ export function SuggestedAccountsOverlay({
             <View style={styles.headerText}>
               <Text style={styles.title}>Suggested for you</Text>
               <Text style={styles.sub}>
-                People from your schools and shared friends
+                People who share your program, city, school, or trips
               </Text>
             </View>
             <View style={styles.closeWrap}>
@@ -168,12 +171,45 @@ export function SuggestedAccountsOverlay({
                       <Text style={styles.name} numberOfLines={1}>
                         {p.fullName}
                       </Text>
-                      <Text style={styles.schools} numberOfLines={1}>
-                        {item.reason ||
-                          [item.homeUniversity, item.studyAbroadProgram]
-                            .filter(Boolean)
-                            .join(' → ')}
-                      </Text>
+                      {(item.homeUniversity ||
+                        item.studyAbroadProgram ||
+                        p.homeUniversity ||
+                        p.studyAbroadProgram) ? (
+                        <View style={styles.schoolPills}>
+                          {item.homeUniversity || p.homeUniversity ? (
+                            <View style={styles.schoolPill}>
+                              <Text
+                                style={styles.schoolPillText}
+                                numberOfLines={1}
+                              >
+                                {item.homeUniversity || p.homeUniversity}
+                              </Text>
+                            </View>
+                          ) : null}
+                          {item.studyAbroadProgram ||
+                          p.studyAbroadProgram ? (
+                            <View
+                              style={[
+                                styles.schoolPill,
+                                styles.schoolPillAbroad,
+                              ]}
+                            >
+                              <Text
+                                style={styles.schoolPillText}
+                                numberOfLines={1}
+                              >
+                                {item.studyAbroadProgram ||
+                                  p.studyAbroadProgram}
+                              </Text>
+                            </View>
+                          ) : null}
+                        </View>
+                      ) : null}
+                      {item.reason ? (
+                        <Text style={styles.commonText} numberOfLines={2}>
+                          {item.reason}
+                        </Text>
+                      ) : null}
                     </View>
                     <Pressable
                       style={[styles.addBtn, isAdded && styles.addBtnOn]}
@@ -306,11 +342,32 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: colors.black,
   },
-  schools: {
+  schoolPills: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 4,
+  },
+  schoolPill: {
+    backgroundColor: colors.brandMint,
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    maxWidth: '100%',
+  },
+  schoolPillAbroad: {
+    backgroundColor: '#F0EAF8',
+  },
+  schoolPillText: {
+    fontFamily: fonts.bold,
+    fontSize: 11,
+    color: colors.brandTeal,
+  },
+  commonText: {
+    marginTop: 4,
     fontFamily: fonts.regular,
     fontSize: 12,
     color: colors.textMuted,
-    marginTop: 2,
   },
   addBtn: {
     paddingVertical: 8,

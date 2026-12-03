@@ -21,8 +21,10 @@ import type {
 import {
   chatRepo,
   DEMO_ME_ID,
+  hydrateCachedMeFromDisk,
   initChat,
   isOwnSender,
+  peekCachedMe,
   subscribeChat,
 } from '../../lib/chat/repository';
 import {
@@ -35,10 +37,16 @@ import { StampersSheet } from './StampersSheet';
 import { CommentsSheet } from './CommentsSheet';
 import { BellIcon, CameraIcon } from './HomeIcons';
 import { SharePostSheet } from './SharePostSheet';
+import { FriendFinderFeedCard } from '../friendFinder/FriendFinderFeedCard';
+import type { AboutYouPost } from '../../lib/friendFinder/types';
+import { friendFinderRepo } from '../../lib/friendFinder/repository';
+import { buildHomeFeedWithAboutYou } from '../../lib/friendFinder/homeFeedInterleave';
+import { TourTarget } from '../onboarding/TourTarget';
 
 type FeedRow =
   | { type: 'post'; post: FeedPost; key: string }
-  | { type: 'albums'; albums: FeedAlbumCard[]; key: string };
+  | { type: 'albums'; albums: FeedAlbumCard[]; key: string }
+  | { type: 'aboutYou'; post: AboutYouPost; key: string };
 
 interface HomeFeedScreenProps {
   onOpenProfile: (user: ChatProfile) => void;
@@ -49,10 +57,16 @@ interface HomeFeedScreenProps {
   onSharedToTrip?: (channelId: string) => void;
   focusPostId?: string | null;
   onConsumedFocusPost?: () => void;
+  /** Bump to scroll Home feed to the first Friend Finder (About You) card. */
+  focusFriendFinderToken?: number;
+  onConsumedFocusFriendFinder?: () => void;
   /** Bump to force feed reload after creating a post */
   feedNonce?: number;
   onOpenTaggedTrip?: (tripId: string) => void;
   onEditPost?: (postId: string) => void;
+  onOpenFriendFinderFeed?: (posts?: AboutYouPost[], startId?: string) => void;
+  /** When false, defer network refresh so map friends win the cold-open race. */
+  active?: boolean;
 }
 
 export function HomeFeedScreen({
@@ -64,17 +78,23 @@ export function HomeFeedScreen({
   onSharedToTrip,
   focusPostId = null,
   onConsumedFocusPost,
+  focusFriendFinderToken = 0,
+  onConsumedFocusFriendFinder,
   feedNonce = 0,
   onOpenTaggedTrip,
   onEditPost,
+  onOpenFriendFinderFeed,
+  active = true,
 }: HomeFeedScreenProps) {
   const listRef = useRef<FlatList<FeedRow>>(null);
+  const impressedAboutYou = useRef<Set<string>>(new Set());
   const [meId, setMeId] = useState(DEMO_ME_ID);
   const [friendIds, setFriendIds] = useState<Set<string>>(new Set());
   const [pendingFriendIds, setPendingFriendIds] = useState<Set<string>>(
     new Set(),
   );
   const [posts, setPosts] = useState<FeedPost[]>([]);
+  const [aboutYouPosts, setAboutYouPosts] = useState<AboutYouPost[]>([]);
   const [albums, setAlbums] = useState<FeedAlbumCard[]>([]);
   const [profiles, setProfiles] = useState<Record<string, ChatProfile>>({});
   const [unread, setUnread] = useState(0);
@@ -99,48 +119,139 @@ export function HomeFeedScreen({
   }, []);
 
   const refresh = useCallback(async () => {
-    await initChat();
-    const me = await chatRepo.getMe();
-    setMeId(me.id);
+    // Entire body in try/finally so a hung initChat/getMe can never leave
+    // the home tab stuck on a permanent blank ListEmptyComponent.
     try {
-      // Count homepage opens (once per app session) for curated first-3 feeds.
-      const { recordHomeFeedVisit } = await import(
-        '../../lib/feed/homeFeedOnboarding'
-      );
-      await recordHomeFeedVisit(me.id);
+      // Kick identity off-path — do not block feed RPCs on initChat/getMe.
+      void initChat().catch(() => {});
+      void (async () => {
+        try {
+          const warm =
+            peekCachedMe() ??
+            (await hydrateCachedMeFromDisk().catch(() => null));
+          if (warm?.id) setMeId(warm.id);
+          else {
+            const me = await chatRepo.getMe();
+            setMeId(me.id);
+          }
+        } catch {
+          // keep prior meId
+        }
+      })();
+
       void import('../../lib/analytics/recordActivity')
         .then((m) => m.recordUserActivity('home_feed'))
         .catch(() => {});
 
-      const [feed, albumCards, count, friends] = await Promise.all([
-        chatRepo.listHomeFeed(40, 0),
-        chatRepo.listFeedAlbums(24),
-        chatRepo.getUnreadNotificationCount(),
-        chatRepo.getFriendIds(),
+      const [feed, albumCards, count, friends, aboutYou] = await Promise.all([
+        chatRepo.listHomeFeed(40, 0).catch(() => [] as FeedPost[]),
+        chatRepo.listFeedAlbums(24).catch(() => [] as FeedAlbumCard[]),
+        chatRepo.getUnreadNotificationCount().catch(() => 0),
+        chatRepo.getFriendIds().catch(() => [] as string[]),
+        friendFinderRepo.listFeed(40, 0).catch(() => [] as AboutYouPost[]),
       ]);
-      setPosts(feed);
-      setAlbums(albumCards);
+      // Don't blank a healthy feed on a transient empty/failed refresh.
+      setPosts((prev) => (feed.length > 0 || prev.length === 0 ? feed : prev));
+      setAboutYouPosts(aboutYou);
+      setAlbums((prev) =>
+        albumCards.length > 0 || prev.length === 0 ? albumCards : prev,
+      );
       setUnread(count);
       setFriendIds(new Set(friends));
+      impressedAboutYou.current = new Set();
+      // Paint feed/About You immediately — profiles fill avatars in background.
+      setFeedReady(true);
+      // Prefetch first-screen photos into expo-image disk cache (thumbs when known).
+      void import('../../lib/images/displayUrl')
+        .then(({ collectPrefetchUrls }) => {
+          const covers = feed
+            .slice(0, 8)
+            .flatMap((p) => (p.photoUrls ?? []).slice(0, 1));
+          const aboutCovers = aboutYou
+            .slice(0, 4)
+            .map((p) => p.slides?.[0]?.uri)
+            .filter(Boolean) as string[];
+          const albumCovers = albumCards
+            .slice(0, 6)
+            .flatMap((a) => (a.coverUrls ?? []).slice(0, 1));
+          const urls = [
+            ...collectPrefetchUrls(covers, 'feed', 8),
+            ...collectPrefetchUrls(aboutCovers, 'feed', 4),
+            ...collectPrefetchUrls(albumCovers, 'cover', 6),
+          ];
+          if (!urls.length) return;
+          return import('expo-image').then(({ Image }) =>
+            Image.prefetch(urls),
+          );
+        })
+        .catch(() => {});
       const ids = [
         ...feed.flatMap((p) => [p.authorId, ...(p.stamperPreviewIds ?? [])]),
         ...albumCards.flatMap((a) => [a.ownerId, ...a.memberIds]),
+        ...aboutYou.map((p) => p.userId),
       ];
-      await loadProfiles(ids);
+      void loadProfiles(ids).catch(() => {});
+      const meForCache = peekCachedMe();
+      if (meForCache?.id) {
+        void import('../../lib/startupCache')
+          .then((m) =>
+            m.saveCachedHomeFeed(meForCache.id, {
+              posts: feed,
+              aboutYou,
+              albums: albumCards,
+              friendIds: friends,
+            }),
+          )
+          .catch(() => {});
+      }
     } finally {
       setFeedReady(true);
     }
   }, [loadProfiles]);
 
+  // Instant paint from last session while network refresh runs.
   useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const me =
+          peekCachedMe() ??
+          (await hydrateCachedMeFromDisk().catch(() => null));
+        if (!me?.id || cancelled) return;
+        setMeId(me.id);
+        const { loadCachedHomeFeed } = await import('../../lib/startupCache');
+        const cached = await loadCachedHomeFeed(me.id);
+        if (!cached || cancelled) return;
+        if (cached.posts.length) setPosts(cached.posts);
+        if (cached.aboutYou.length) setAboutYouPosts(cached.aboutYou);
+        if (cached.albums.length) setAlbums(cached.albums);
+        if (cached.friendIds.length) setFriendIds(new Set(cached.friendIds));
+        setFeedReady(true);
+      } catch {
+        // ignore
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!active) return;
     void refresh();
+    let t: ReturnType<typeof setTimeout> | null = null;
     const unsub = subscribeChat(() => {
-      void refresh();
+      // Debounce chat-driven refreshes so tab switches stay snappy.
+      if (t) clearTimeout(t);
+      t = setTimeout(() => {
+        void refresh();
+      }, 700);
     });
     return () => {
+      if (t) clearTimeout(t);
       unsub();
     };
-  }, [refresh]);
+  }, [refresh, active]);
 
   useEffect(() => {
     if (feedNonce <= 0) return;
@@ -167,27 +278,25 @@ export function HomeFeedScreen({
   }, [feedNonce, refresh, focusPostId, loadProfiles]);
 
   const rows = useMemo(() => {
-    const out: FeedRow[] = [];
-    let albumRail = 0;
-    posts.forEach((post, i) => {
-      out.push({ type: 'post', post, key: `post-${post.id}` });
-      if ((i + 1) % 5 === 0 && albums.length > 0) {
-        const start = (albumRail * 6) % albums.length;
-        const slice: FeedAlbumCard[] = [];
-        const n = Math.min(6, albums.length);
-        for (let j = 0; j < n; j++) {
-          slice.push(albums[(start + j) % albums.length]);
-        }
-        out.push({
-          type: 'albums',
-          albums: slice,
-          key: `albums-${albumRail}`,
-        });
-        albumRail += 1;
-      }
+    const built = buildHomeFeedWithAboutYou({
+      posts,
+      aboutYou: aboutYouPosts,
+      albums,
     });
-    return out;
-  }, [posts, albums]);
+    let ayN = 0;
+    let albumN = 0;
+    return built.map((item): FeedRow => {
+      if (item.type === 'post') {
+        return { type: 'post', post: item.post, key: `post-${item.post.id}` };
+      }
+      if (item.type === 'albums') {
+        const key = `albums-${albumN++}`;
+        return { type: 'albums', albums: item.albums, key };
+      }
+      const key = `about-you-${item.post.id}-${ayN++}`;
+      return { type: 'aboutYou', post: item.post, key };
+    });
+  }, [posts, albums, aboutYouPosts]);
 
   useEffect(() => {
     if (!focusPostId || !rows.length) return;
@@ -218,6 +327,29 @@ export function HomeFeedScreen({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusPostId, rows]);
+
+  useEffect(() => {
+    if (!focusFriendFinderToken || !rows.length) return;
+    const index = rows.findIndex((r) => r.type === 'aboutYou');
+    if (index < 0) {
+      // Feed may still be loading About You cards — keep token until they appear.
+      return;
+    }
+    const t = setTimeout(() => {
+      try {
+        listRef.current?.scrollToIndex({
+          index,
+          animated: true,
+          viewPosition: 0.06,
+        });
+      } catch {
+        listRef.current?.scrollToOffset({ offset: 0, animated: true });
+      }
+      onConsumedFocusFriendFinder?.();
+    }, 160);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusFriendFinderToken, rows]);
 
   const onDeletePost = async (post: FeedPost) => {
     try {
@@ -278,6 +410,27 @@ export function HomeFeedScreen({
     }
   };
 
+  const viewabilityConfig = useRef({
+    itemVisiblePercentThreshold: 55,
+    minimumViewTime: 600,
+  }).current;
+
+  const onViewableItemsChanged = useRef(
+    ({
+      viewableItems,
+    }: {
+      viewableItems: Array<{ item: FeedRow; isViewable: boolean }>;
+    }) => {
+      for (const v of viewableItems) {
+        if (!v.isViewable || v.item.type !== 'aboutYou') continue;
+        const id = v.item.post.id;
+        if (impressedAboutYou.current.has(id)) continue;
+        impressedAboutYou.current.add(id);
+        void friendFinderRepo.recordFeedEvent(id, 'home_view');
+      }
+    },
+  ).current;
+
   /** Left-edge swipe right opens create post (Instagram camera drawer). */
   const edgeOpen = Gesture.Pan()
     .activeOffsetX(24)
@@ -295,14 +448,16 @@ export function HomeFeedScreen({
       <StatusBar style="light" />
       <AbroadsterTopBar
         left={
-          <Pressable
-            onPress={onOpenCreatePost}
-            hitSlop={12}
-            style={styles.iconBtn}
-            accessibilityLabel="Create post"
-          >
-            <CameraIcon size={24} color={ABROADSTER_HEADER_ICON} />
-          </Pressable>
+          <TourTarget id="home.createPost" pad={6}>
+            <Pressable
+              onPress={onOpenCreatePost}
+              hitSlop={12}
+              style={styles.iconBtn}
+              accessibilityLabel="Create post"
+            >
+              <CameraIcon size={24} color={ABROADSTER_HEADER_ICON} />
+            </Pressable>
+          </TourTarget>
         }
         right={
           <Pressable
@@ -352,6 +507,8 @@ export function HomeFeedScreen({
           />
         }
         contentContainerStyle={{ paddingBottom: 120 }}
+        viewabilityConfig={viewabilityConfig}
+        onViewableItemsChanged={onViewableItemsChanged}
         renderItem={({ item }) => {
           if (item.type === 'albums') {
             return (
@@ -359,6 +516,25 @@ export function HomeFeedScreen({
                 albums={item.albums}
                 profiles={profiles}
                 onOpenAlbum={onOpenAlbum}
+              />
+            );
+          }
+          if (item.type === 'aboutYou') {
+            return (
+              <FriendFinderFeedCard
+                post={item.post}
+                meId={meId}
+                friendIds={friendIds}
+                onOpenFeed={(_list, startId) => {
+                  const id = startId || item.post.id;
+                  void friendFinderRepo.recordFeedEvent(id, 'open');
+                  onOpenFriendFinderFeed?.(aboutYouPosts, id);
+                }}
+                onOpenProfile={onOpenProfile}
+                onAddFriend={(userId) => {
+                  setFriendIds((prev) => new Set(prev).add(userId));
+                  void chatRepo.addFriend(userId).catch(() => {});
+                }}
               />
             );
           }
@@ -441,9 +617,7 @@ export function HomeFeedScreen({
         }}
         ListEmptyComponent={
           !feedReady ? (
-            <View style={styles.empty}>
-              <ActivityIndicator color={colors.openJoin} />
-            </View>
+            <View style={styles.empty} />
           ) : (
             <View style={styles.empty}>
               <Text style={styles.emptyText}>

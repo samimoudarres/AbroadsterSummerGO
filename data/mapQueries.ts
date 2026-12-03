@@ -1,5 +1,5 @@
 import type { LatLngBounds } from '../lib/geo';
-import { isNearby } from '../lib/geo';
+import { distanceMiles, isNearby } from '../lib/geo';
 import { resolveMapLocation } from '../lib/userLocation';
 import { allowDemoSeedMerge } from '../lib/demoFlags';
 import {
@@ -7,6 +7,20 @@ import {
   matchesStudyProgram,
 } from '../lib/schools/matchSchool';
 import { spreadPeopleAroundProgramPins } from '../lib/map/spreadAroundPrograms';
+import { spreadCityCrowds } from '../lib/map/spreadCityCrowds';
+import { spreadCoincidentPins } from '../lib/map/spreadCoincidentPins';
+import { isStudyingAbroadNow } from '../lib/semesters';
+import {
+  DEFAULT_MAP_LAYER_FILTERS,
+  mapShowsPeople,
+  mapShowsPlanningTrips,
+  mapShowsUpcomingTrips,
+  normalizeMapLayerFilters,
+} from '../lib/map/layerFilterStorage';
+import {
+  getProgramByName,
+  programToPin,
+} from '../lib/schools/catalog';
 import {
   getTripDisplayStatus,
   tripStatusLabel,
@@ -20,6 +34,8 @@ import type {
   FilterChip,
   MapLayerFilter,
   MapListItem,
+  MapListPersonItem,
+  MapListTripItem,
   MapViewportStats,
   ProgramPin,
   TripPin,
@@ -125,6 +141,7 @@ function matchesDrawerFilters(
   }
   const programFilters = selectedFilters.filter((f) => f.type === 'program');
   const uniFilters = selectedFilters.filter((f) => f.type === 'university');
+  const cityFilters = selectedFilters.filter((f) => f.type === 'city');
 
   const programOk =
     programFilters.length === 0 ||
@@ -138,7 +155,24 @@ function matchesDrawerFilters(
       matchesUniversityLabel(user.homeUniversity || '', f.label),
     );
 
-  return programOk && uniOk;
+  const cityOk =
+    cityFilters.length === 0 ||
+    cityFilters.some((f) => {
+      const label = f.label.trim().toLowerCase();
+      const city = (user.hostCity || '').trim().toLowerCase();
+      if (city && (city === label || city.includes(label) || label.includes(city))) {
+        return true;
+      }
+      if (
+        label === 'florence' &&
+        (city === 'firenze' || city.includes('firenze'))
+      ) {
+        return true;
+      }
+      return matchesProgramLabel(user.studyAbroadProgram || '', f.label);
+    });
+
+  return programOk && uniOk && cityOk;
 }
 
 function textMatches(hay: string, q: string): boolean {
@@ -179,7 +213,18 @@ function weekdayName(d: Date): string {
 }
 
 function programCityOf(user: UserProfile): string {
-  return user.hostCity || user.studyAbroadProgram || 'abroad';
+  const city = (user.hostCity || '').trim();
+  if (city && city.toLowerCase() !== 'abroad') return city;
+  const fromLabel = (user.locationLabel || '').split(',')[0]?.trim() || '';
+  if (
+    fromLabel &&
+    fromLabel.toLowerCase() !== 'abroad' &&
+    fromLabel.toLowerCase() !== 'study abroad'
+  ) {
+    return fromLabel;
+  }
+  const program = (user.studyAbroadProgram || '').trim();
+  return program || 'their city';
 }
 
 /** Grey status under a person in the map drawer — driven by real trip dates. */
@@ -304,19 +349,29 @@ export function computeVisibleMapData(options: {
   bounds: LatLngBounds;
   cityName: string;
   countryName: string;
-  layerFilter: MapLayerFilter;
+  /** Active map layer filters (multi-select). Prefer over legacy `layerFilter`. */
+  layerFilters?: MapLayerFilter[];
+  /** @deprecated Use layerFilters — still accepted as a single selection. */
+  layerFilter?: MapLayerFilter;
   selectedFilters: FilterChip[];
   searchQuery: string;
   /** Live/demo trips created in-app (merged with mock pins). */
   extraTrips?: TripPin[];
   /** Live friends (and other real users) to show as people pins. */
   extraPeople?: UserProfile[];
+  /** Custom / remote study programs not in the bundled catalog. */
+  extraPrograms?: ProgramPin[];
   /** Directed friend ids (legacy) — prefer mutualFriendIds for pins. */
   friendIds?: string[];
   /** Mutual friend ids — only these users get map pins (plus you). */
   mutualFriendIds?: string[];
   /** Current viewer — own trips always show on All pins. */
   currentUserId?: string;
+  /**
+   * Find friends semester mode: show everyone in extraPeople at study-abroad
+   * pins (not friends-only), list filtered to the current viewport.
+   */
+  findFriendsMode?: boolean;
 }): VisibleMapData {
   const {
     centerLat,
@@ -324,15 +379,27 @@ export function computeVisibleMapData(options: {
     bounds,
     cityName,
     countryName,
-    layerFilter,
     selectedFilters,
     searchQuery,
     extraTrips = [],
     extraPeople = [],
+    extraPrograms = [],
     friendIds,
     mutualFriendIds,
     currentUserId,
+    findFriendsMode = false,
   } = options;
+  const layerFilters = normalizeMapLayerFilters(
+    options.layerFilters?.length
+      ? options.layerFilters
+      : options.layerFilter
+        ? [options.layerFilter]
+        : [...DEFAULT_MAP_LAYER_FILTERS],
+  );
+  const showPeopleLayer = mapShowsPeople(layerFilters);
+  const showUpcomingLayer = mapShowsUpcomingTrips(layerFilters);
+  const showPlanningLayer = mapShowsPlanningTrips(layerFilters);
+  const showAnyTrips = showUpcomingLayer || showPlanningLayer;
 
   const q = searchQuery.trim().toLowerCase();
   const searching = q.length > 0;
@@ -344,12 +411,31 @@ export function computeVisibleMapData(options: {
       : friendSet;
 
   // Privacy-aware positions for every visible user
-  const seedUsers = allUsers
-    .map((u) => locateUser(applyFriendFlag(u, friendSet, mutualSet)))
-    .filter(Boolean) as UserProfile[];
+  const seedUsers = findFriendsMode
+    ? ([] as UserProfile[])
+    : (allUsers
+        .map((u) => locateUser(applyFriendFlag(u, friendSet, mutualSet)))
+        .filter(Boolean) as UserProfile[]);
 
   const liveUsers = extraPeople
-    .map((u) => locateUser(applyFriendFlag(u, friendSet, mutualSet)))
+    .map((u) => {
+      const flagged = applyFriendFlag(u, friendSet, mutualSet);
+      if (!findFriendsMode) return locateUser(flagged);
+      // Find friends / guest: non-friends stay on city pins (never live GPS).
+      if (flagged.isCurrentUser || flagged.isFriend) return flagged;
+      if (
+        flagged.liveLatitude != null ||
+        flagged.locationPrivacy === 'exact'
+      ) {
+        return {
+          ...flagged,
+          liveLatitude: null,
+          liveLongitude: null,
+          locationPrivacy: 'city' as const,
+        };
+      }
+      return flagged;
+    })
     .filter(Boolean) as UserProfile[];
 
   const byId = new Map<string, UserProfile>();
@@ -376,11 +462,22 @@ export function computeVisibleMapData(options: {
   // School-matched people (friends OR not) — always the full Abroadster roster
   // for that school/program. Pullout lists everyone; pins use the same set.
   // (Tapping a US-uni chip does not fly to campus — only person taps do.)
-  const filteredPeople = locatedUsers
-    .filter((u) => u.id !== 'user-me')
-    .filter((u) => matchesDrawerFilters(u, selectedFilters))
-    .filter((u) => matchesSearch(u, q))
-    .sort((a, b) => a.fullName.localeCompare(b.fullName));
+  // Find friends: extraPeople is already the semester cohort.
+  const filteredPeople = findFriendsMode
+    ? locatedUsers
+        .filter((u) => u.id !== 'user-me' && !u.isCurrentUser)
+        .filter((u) =>
+          selectedFilters.length === 0
+            ? true
+            : matchesDrawerFilters(u, selectedFilters),
+        )
+        .filter((u) => matchesSearch(u, q))
+        .sort((a, b) => a.fullName.localeCompare(b.fullName))
+    : locatedUsers
+        .filter((u) => u.id !== 'user-me')
+        .filter((u) => matchesDrawerFilters(u, selectedFilters))
+        .filter((u) => matchesSearch(u, q))
+        .sort((a, b) => a.fullName.localeCompare(b.fullName));
 
   const allTrips = (() => {
     const tripById = new Map<string, TripPin>();
@@ -395,34 +492,77 @@ export function computeVisibleMapData(options: {
 
   const tripPool = allTrips;
 
-  const tripPinsForMap = allTrips.filter((t) => {
-    // Trip pins are global (not viewport-clipped) so destinations still appear
-    // when the camera is elsewhere — zoom out / search to find them.
-    if (layerFilter === 'here') return false;
-    if (layerFilter === 'upcoming') return t.status === 'upcoming';
-    if (layerFilter === 'planning') return t.status === 'planning';
-    if (layerFilter === 'programs') return false;
-    return tripMatchesFilters(t, selectedFilters, friendIds, currentUserId);
-  });
+  const tripPinsForMap = spreadCoincidentPins(
+    findFriendsMode
+      ? ([] as TripPin[])
+      : !showAnyTrips
+        ? ([] as TripPin[])
+        : allTrips.filter((t) => {
+            // Trip pins are global (not viewport-clipped) so destinations still appear
+            // when the camera is elsewhere — zoom out / search to find them.
+            if (t.status === 'upcoming' && !showUpcomingLayer) return false;
+            if (t.status === 'planning' && !showPlanningLayer) return false;
+            if (t.status === 'past') return false;
+            return tripMatchesFilters(
+              t,
+              selectedFilters,
+              friendIds,
+              currentUserId,
+            );
+          }),
+    0.2,
+  );
+
+  /** Default map only: current-term students (Find friends keeps its own cohort). */
+  const studyingNow = (u: UserProfile) =>
+    findFriendsMode || u.isCurrentUser || isStudyingAbroadNow(u.semester);
 
   const withLiveProgramCounts = (pins: ProgramPin[]): ProgramPin[] =>
     pins.map((p) => {
       const n = locatedUsers.filter(
         (u) =>
           u.id !== 'user-me' &&
+          studyingNow(u) &&
           matchesProgramLabel(u.studyAbroadProgram || '', p.name),
       ).length;
       return { ...p, studentCount: n };
     });
 
-  const programPinsForMap =
-    layerFilter === 'here' || layerFilter === 'upcoming' || layerFilter === 'planning'
+  /** Only your program + friends' programs — never the full 1k+ catalog. */
+  const relevantProgramPins = (() => {
+    const byId = new Map<string, ProgramPin>();
+    const addFromName = (name: string | null | undefined) => {
+      const label = (name || '').trim();
+      if (!label) return;
+      const cat = getProgramByName(label);
+      if (cat) {
+        const pin = programToPin(cat);
+        byId.set(pin.id, pin);
+        return;
+      }
+      const fromExtra = extraPrograms.find(
+        (p) =>
+          matchesProgramLabel(label, p.name) ||
+          matchesProgramLabel(label, p.shortName || ''),
+      );
+      if (fromExtra) byId.set(fromExtra.id, fromExtra);
+    };
+
+    for (const u of locatedUsers) {
+      if (u.isCurrentUser || u.isFriend) addFromName(u.studyAbroadProgram);
+    }
+    for (const f of programFiltersActive) addFromName(f.label);
+    return [...byId.values()];
+  })();
+
+  const programPinsForMap = spreadCoincidentPins(
+    findFriendsMode
       ? []
       : uniFiltersActive.length > 0 && programFiltersActive.length === 0
         ? // Home-uni filter: don't clutter with unrelated program pins
           []
         : withLiveProgramCounts(
-            programs.filter((p) => {
+            relevantProgramPins.filter((p) => {
               if (programFiltersActive.length > 0) {
                 return programFiltersActive.some(
                   (f) =>
@@ -430,30 +570,69 @@ export function computeVisibleMapData(options: {
                     matchesProgramLabel(p.shortName || '', f.label),
                 );
               }
-              return isNearby(
-                p.latitude,
-                p.longitude,
+              // Always keep relevant program logos on the map (not viewport-clipped).
+              return true;
+            }),
+          ),
+    0.18,
+  );
+
+  // Pins:
+  // - Find friends: full semester cohort
+  // - School chip: everyone in that school/program with coords (not friends-only)
+  // - Default: friends you added, PLUS classmates of campus logos currently on
+  //   screen (NYU Florence students appear around Florence even if not friends)
+  const mapPeopleBase = findFriendsMode
+    ? filteredPeople.filter((u) => hasMapCoords(u))
+    : !showPeopleLayer
+      ? ([] as UserProfile[])
+      : schoolFilterOn
+        ? filteredPeople.filter(
+            (u) =>
+              studyingNow(u) &&
+              u.locationPrivacy !== 'hidden' &&
+              hasMapCoords(u),
+          )
+        : (() => {
+            const byId = new Map<string, UserProfile>();
+            for (const u of nearbyUsers) {
+              if (u.id === 'user-me') continue;
+              if (!studyingNow(u)) continue;
+              if (!matchesDrawerFilters(u, selectedFilters)) continue;
+              if (canPinUser(u, friendSet)) byId.set(u.id, u);
+            }
+            for (const u of locatedUsers) {
+              if (byId.has(u.id)) continue;
+              if (u.id === 'user-me' || u.isCurrentUser) continue;
+              if (!studyingNow(u)) continue;
+              if (u.locationPrivacy === 'hidden' || !hasMapCoords(u)) continue;
+              const prog = programPinsForMap.find(
+                (p) =>
+                  matchesProgramLabel(u.studyAbroadProgram || '', p.name) ||
+                  matchesProgramLabel(
+                    u.studyAbroadProgram || '',
+                    p.shortName || '',
+                  ),
+              );
+              if (!prog) continue;
+              const personNear = isNearby(
+                u.latitude,
+                u.longitude,
                 centerLat,
                 centerLng,
                 bounds,
               );
-            }),
-          );
-
-  // Pins: friends you added (directed), respecting their location privacy.
-  // School list still shows everyone in filteredPeople for search/browse.
-  const mapPeopleBase =
-    layerFilter === 'upcoming' ||
-    layerFilter === 'planning' ||
-    layerFilter === 'programs'
-      ? ([] as UserProfile[])
-      : schoolFilterOn
-        ? filteredPeople.filter((u) => canPinUser(u, friendSet))
-        : nearbyUsers
-            .filter((u) => u.id !== 'user-me')
-            .filter((u) => canPinUser(u, friendSet))
-            .filter((u) => matchesDrawerFilters(u, selectedFilters))
-            .slice(0, 40);
+              const progNear = isNearby(
+                prog.latitude,
+                prog.longitude,
+                centerLat,
+                centerLng,
+                bounds,
+              );
+              if (personNear || progNear) byId.set(u.id, u);
+            }
+            return [...byId.values()].slice(0, 80);
+          })();
 
   // Ensure "me" is always pinned even when outside the current viewport filter.
   const mePin = locatedUsers.find(
@@ -468,17 +647,40 @@ export function computeVisibleMapData(options: {
       : mapPeopleBase;
 
   // Fan out students sitting on a program logo so avatars stay visible
-  const mapPeople = spreadPeopleAroundProgramPins(
+  const aroundPrograms = spreadPeopleAroundProgramPins(
     mapPeopleRaw,
     programPinsForMap,
   );
+  // Find friends: side-by-side city crowds once zoom expands the cluster
+  const mapPeople = findFriendsMode
+    ? spreadCityCrowds(aroundPrograms, { groupKm: 5 })
+    : aroundPrograms;
 
-  const personItems: MapListItem[] = [];
-  const tripItems: MapListItem[] = [];
+  const personItems: MapListPersonItem[] = [];
+  const tripItems: MapListTripItem[] = [];
 
-  // People: everyone matching filters; sorted in-view first below
-  if (layerFilter === 'all' || layerFilter === 'here') {
+  // People: everyone matching filters; sorted in-view first below.
+  // Find friends: only people currently inside the map viewport (live list).
+  if (findFriendsMode) {
     for (const u of filteredPeople) {
+      if (!hasMapCoords(u) || !inView(u.latitude, u.longitude)) continue;
+      personItems.push({
+        kind: 'person',
+        id: u.id,
+        user: u,
+        status: 'here',
+        statusLabel: u.semester
+          ? u.semester
+          : personStatusLabel(u),
+        detailLabel:
+          [u.studyAbroadProgram, u.hostCity].filter(Boolean).join(' · ') ||
+          personDetailLabel(u, tripPool),
+        newPosts: u.newPosts,
+      });
+    }
+  } else if (showPeopleLayer) {
+    for (const u of filteredPeople) {
+      if (!studyingNow(u)) continue;
       personItems.push({
         kind: 'person',
         id: u.id,
@@ -492,10 +694,11 @@ export function computeVisibleMapData(options: {
   }
 
   // Trips: friend trips matching filters
-  if (layerFilter === 'all' || layerFilter === 'upcoming' || layerFilter === 'planning') {
+  if (!findFriendsMode && showAnyTrips) {
     for (const trip of tripPool) {
-      if (layerFilter === 'upcoming' && trip.status !== 'upcoming') continue;
-      if (layerFilter === 'planning' && trip.status !== 'planning') continue;
+      if (trip.status === 'upcoming' && !showUpcomingLayer) continue;
+      if (trip.status === 'planning' && !showPlanningLayer) continue;
+      if (trip.status === 'past') continue;
       if (!tripMatchesFilters(trip, selectedFilters, friendIds, currentUserId)) continue;
 
       if (q) {
@@ -513,14 +716,11 @@ export function computeVisibleMapData(options: {
         }
       }
 
-      const displayStatus =
-        trip.status === 'past'
-          ? 'past'
-          : getTripDisplayStatus({
-              status: trip.status,
-              dateStart: trip.dateStart,
-              dateEnd: trip.dateEnd,
-            });
+      const displayStatus = getTripDisplayStatus({
+        status: trip.status,
+        dateStart: trip.dateStart,
+        dateEnd: trip.dateEnd,
+      });
       tripItems.push({
         kind: 'trip',
         id: trip.id,
@@ -538,13 +738,30 @@ export function computeVisibleMapData(options: {
     }
   }
 
-  // Relevance: people/trips currently on the map first, then the rest
-  const personInView = personItems.filter(
-    (i) => i.kind === 'person' && inView(i.user.latitude, i.user.longitude),
-  );
-  const personOut = personItems.filter(
-    (i) => i.kind === 'person' && !inView(i.user.latitude, i.user.longitude),
-  );
+  // Friends with a real shared location first (nearest), then everyone whose
+  // location is hidden / soft "Abroad" fallback — those are not nearby.
+  const hasSharedLocation = (u: UserProfile): boolean => {
+    if (u.locationPrivacy === 'hidden') return false;
+    if (!hasMapCoords(u)) return false;
+    const label = (u.locationLabel || '').trim();
+    if (label === 'Abroad' || label === 'Location hidden') return false;
+    return true;
+  };
+
+  const byDistance = (
+    a: (typeof personItems)[number],
+    b: (typeof personItems)[number],
+  ) =>
+    distanceMiles(centerLat, centerLng, a.user.latitude, a.user.longitude) -
+    distanceMiles(centerLat, centerLng, b.user.latitude, b.user.longitude);
+
+  const personShared = personItems
+    .filter((i) => hasSharedLocation(i.user))
+    .sort(byDistance);
+  const personUnlocated = personItems
+    .filter((i) => !hasSharedLocation(i.user))
+    .sort((a, b) => a.user.fullName.localeCompare(b.user.fullName));
+
   const tripInView = tripItems.filter(
     (i) => i.kind === 'trip' && inView(i.trip.latitude, i.trip.longitude),
   );
@@ -553,33 +770,18 @@ export function computeVisibleMapData(options: {
   );
 
   const ordered: MapListItem[] = [
-    ...personInView,
+    ...personShared,
     ...tripInView,
-    ...personOut,
     ...tripOut,
+    ...personUnlocated,
   ];
 
-  // Schools section — hide whenever a school/program chip is active so the
-  // drawer focuses on the student list.
-  if ((layerFilter === 'all' || layerFilter === 'programs') && !schoolFilterOn) {
-    const programPool = searching
-      ? withLiveProgramCounts(
-          programs.filter((p) =>
-            programFiltersActive.length === 0
-              ? true
-              : programFiltersActive.some(
-                  (f) =>
-                    matchesProgramLabel(p.name, f.label) ||
-                    matchesProgramLabel(p.shortName || '', f.label),
-                ),
-          ),
-        )
-      : programPinsForMap;
-    for (const program of programPool) {
-      if (q) {
-        const hay = `${program.name} ${program.shortName} ${program.city}`.toLowerCase();
-        if (!hay.includes(q)) continue;
-      }
+  // Relevant program pins in the pull-up while searching (never the full catalog).
+  if (searching && !schoolFilterOn) {
+    for (const program of withLiveProgramCounts(relevantProgramPins)) {
+      const hay =
+        `${program.name} ${program.shortName} ${program.city}`.toLowerCase();
+      if (!hay.includes(q)) continue;
       ordered.push({
         kind: 'program',
         id: program.id,
@@ -607,7 +809,7 @@ export function computeVisibleMapData(options: {
       friendsStudyingHere: schoolFilterOn
         ? filteredPeople.filter((u) => u.isFriend).length
         : (() => {
-            const nearbyPrograms = programs.filter((p) =>
+            const nearbyPrograms = relevantProgramPins.filter((p) =>
               isNearby(p.latitude, p.longitude, centerLat, centerLng, bounds),
             );
             if (nearbyPrograms.length === 0) return 0;
@@ -616,7 +818,10 @@ export function computeVisibleMapData(options: {
               return nearbyPrograms.some(
                 (p) =>
                   matchesProgramLabel(u.studyAbroadProgram || '', p.name) ||
-                  matchesProgramLabel(u.studyAbroadProgram || '', p.shortName || ''),
+                  matchesProgramLabel(
+                    u.studyAbroadProgram || '',
+                    p.shortName || '',
+                  ),
               );
             }).length;
           })(),

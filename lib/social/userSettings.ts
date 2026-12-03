@@ -35,6 +35,8 @@ export type OnboardingFlags = {
   first_map_done?: boolean;
   suggested_overlay_done?: boolean;
   product_tour_done?: boolean;
+  /** Friend-match quiz (semester / friends known / bucket list) completed. */
+  friend_quiz_done?: boolean;
 };
 
 export type UserSettings = {
@@ -70,5 +72,6 @@ export function mergeOnboarding(raw: unknown): OnboardingFlags {
     first_map_done: Boolean(obj.first_map_done),
     suggested_overlay_done: Boolean(obj.suggested_overlay_done),
     product_tour_done: Boolean(obj.product_tour_done),
+    friend_quiz_done: Boolean(obj.friend_quiz_done),
   };
 }

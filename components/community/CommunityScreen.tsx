@@ -4,9 +4,11 @@ import {
   AppState,
   FlatList,
   Image,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -94,12 +96,20 @@ interface CommunityScreenProps {
   } | null;
   onConsumedSchoolChannel?: () => void;
   onViewSharedPost?: (postId: string) => void;
+  onViewAboutYou?: (meta: {
+    aboutYouPostId: string;
+    authorId: string;
+    slideIndex?: number;
+    cityName?: string;
+  }) => void;
   onOpenTaggedTrip?: (tripId: string) => void;
   /** Open the full trip album / trip screen from a trip message card. */
   onOpenTripAlbum?: (tripId: string) => void;
   /** Product tour: force the left channel drawer open. */
   forceSidebarOpen?: boolean;
   onConsumedForceSidebar?: () => void;
+  /** Profile school / program pill → map filter (+ fly for abroad programs). */
+  onOpenSchool?: (schoolLabel: string, kind: 'home' | 'abroad') => void;
 }
 
 export function CommunityScreen({
@@ -111,10 +121,12 @@ export function CommunityScreen({
   initialSchoolChannel,
   onConsumedSchoolChannel,
   onViewSharedPost,
+  onViewAboutYou,
   onOpenTaggedTrip,
   onOpenTripAlbum,
   forceSidebarOpen = false,
   onConsumedForceSidebar,
+  onOpenSchool,
 }: CommunityScreenProps) {
   const insets = useSafeAreaInsets();
   const topPad =
@@ -140,6 +152,9 @@ export function CommunityScreen({
   const [dmUnreadTotal, setDmUnreadTotal] = useState(0);
   const [attachOpen, setAttachOpen] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
+  const [membersCommunityId, setMembersCommunityId] = useState<string | null>(
+    null,
+  );
   const [tripMembers, setTripMembers] = useState<string[] | null>(null);
   const [membersTitle, setMembersTitle] = useState('');
   const [reactMsg, setReactMsg] = useState<ChatMessage | null>(null);
@@ -171,10 +186,14 @@ export function CommunityScreen({
     onConsumedForceSidebar?.();
   }, [forceSidebarOpen, onConsumedForceSidebar]);
 
+  const city = communities.find((c) => c.kind === 'city');
   const abroad = communities.find((c) => c.kind === 'abroad');
   const home = communities.find((c) => c.kind === 'home');
   const activeCommunity =
-    communities.find((c) => c.id === activeCommunityId) ?? abroad ?? null;
+    communities.find((c) => c.id === activeCommunityId) ??
+    city ??
+    abroad ??
+    null;
 
   const target: ChatTarget | null = useMemo(() => {
     if (dmThreadId && dmOtherId) {
@@ -272,7 +291,9 @@ export function CommunityScreen({
           }
         }
       } else if (
-        m.kind === 'post' &&
+        (m.kind === 'post' ||
+          m.kind === 'about_you' ||
+          m.metadata?.source === 'about_you') &&
         typeof m.metadata?.authorId === 'string' &&
         !profileAdds[m.metadata.authorId]
       ) {
@@ -377,6 +398,10 @@ export function CommunityScreen({
       setCommunities(comms);
       lastCommsRefreshRef.current = Date.now();
 
+      const defaultComm =
+        comms.find((c) => c.kind === 'city') ??
+        comms.find((c) => c.kind === 'abroad') ??
+        comms[0];
       const last = getLastChatSession();
       if (last?.type === 'dm') {
         setDmThreadId(last.threadId);
@@ -384,8 +409,7 @@ export function CommunityScreen({
         setTripChannelId(null);
         setTripChannelTripId(null);
         setTripChannelTitle(null);
-        const abroadComm = comms.find((c) => c.kind === 'abroad') ?? comms[0];
-        setActiveCommunityId(abroadComm?.id ?? null);
+        setActiveCommunityId(defaultComm?.id ?? null);
         void chatRepo.getProfile(last.otherUserId).then((p) => {
           if (p) setProfiles((m) => ({ ...m, [last.otherUserId]: p }));
         });
@@ -395,9 +419,11 @@ export function CommunityScreen({
         setTripChannelId(last.channelId);
         setTripChannelTripId(last.tripId);
         setTripChannelTitle(last.title);
-        const abroadComm = comms.find((c) => c.kind === 'abroad') ?? comms[0];
-        setActiveCommunityId(abroadComm?.id ?? null);
-      } else if (last?.type === 'community') {
+        setActiveCommunityId(defaultComm?.id ?? null);
+      } else if (
+        last?.type === 'community' &&
+        comms.some((c) => c.id === last.communityId)
+      ) {
         setDmThreadId(null);
         setDmOtherId(null);
         setTripChannelId(null);
@@ -406,8 +432,8 @@ export function CommunityScreen({
         setActiveCommunityId(last.communityId);
         setActiveSlug(last.slug);
       } else {
-        const first = comms.find((c) => c.kind === 'abroad') ?? comms[0];
-        setActiveCommunityId(first?.id ?? null);
+        // Default open: city chat (then abroad / first)
+        setActiveCommunityId(defaultComm?.id ?? null);
       }
 
       unsub = subscribeChat(() => {
@@ -431,9 +457,11 @@ export function CommunityScreen({
     void refreshMessages('replace');
   }, [refreshMessages]);
 
-  // Prefetch AirMail inbox + keep unread badge fresh
+  // Prefetch AirMail inbox + keep unread badge fresh (debounced — shares
+  // list_dm_inbox TTL cache with ChannelSidebar).
   useEffect(() => {
     let cancelled = false;
+    let debounceT: ReturnType<typeof setTimeout> | null = null;
     const refreshUnread = async () => {
       try {
         // If a DM is open, treat it as read before counting so the red dot clears
@@ -453,10 +481,14 @@ export function CommunityScreen({
     };
     void refreshUnread();
     const unsub = subscribeChat(() => {
-      void refreshUnread();
+      if (debounceT) clearTimeout(debounceT);
+      debounceT = setTimeout(() => {
+        void refreshUnread();
+      }, 900);
     });
     return () => {
       cancelled = true;
+      if (debounceT) clearTimeout(debounceT);
       unsub();
     };
   }, []);
@@ -481,7 +513,7 @@ export function CommunityScreen({
     })();
   }, [dmThreadId]);
 
-  // Live thread: realtime + light poll while app is foregrounded
+  // Live thread: prefer realtime; slow poll only as reconnect safety net
   useEffect(() => {
     if (!target) return;
     const unsubRt = subscribeMessages(target, () => {
@@ -490,7 +522,7 @@ export function CommunityScreen({
     const pollId = setInterval(() => {
       if (AppState.currentState !== 'active') return;
       void refreshMessagesRef.current('poll');
-    }, 4000);
+    }, 15_000);
     return () => {
       unsubRt();
       clearInterval(pollId);
@@ -572,6 +604,16 @@ export function CommunityScreen({
     });
     onConsumedSchoolChannel?.();
   }, [initialSchoolChannel, onConsumedSchoolChannel]);
+
+  const openCommunityMembers = (community: {
+    id: string;
+    name: string;
+  }) => {
+    setTripMembers(null);
+    setMembersCommunityId(community.id);
+    setMembersTitle(community.name);
+    setMembersOpen(true);
+  };
 
   const switchSchool = (communityId: string) => {
     setDmThreadId(null);
@@ -733,7 +775,28 @@ export function CommunityScreen({
               <View style={styles.unreadDot} accessibilityLabel="New messages" />
             ) : null}
           </Pressable>
-          <View style={styles.pillsTrack}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={styles.pillsTrack}
+            contentContainerStyle={styles.pillsTrackContent}
+            keyboardShouldPersistTaps="handled"
+          >
+            {city ? (
+              <SchoolPill
+                label={city.name}
+                accent={city.accent || colors.brandTeal}
+                icon="location"
+                selected={
+                  !dmThreadId &&
+                  !tripChannelId &&
+                  activeCommunityId === city.id &&
+                  activeSlug === 'general'
+                }
+                onPress={() => switchSchool(city.id)}
+                onLongPress={() => openCommunityMembers(city)}
+              />
+            ) : null}
             {abroad ? (
               <SchoolPill
                 label={abroad.name}
@@ -746,12 +809,7 @@ export function CommunityScreen({
                   activeSlug === 'general'
                 }
                 onPress={() => switchSchool(abroad.id)}
-                onLongPress={() => {
-                  setTripMembers(null);
-                  setMembersTitle(abroad.name);
-                  setActiveCommunityId(abroad.id);
-                  setMembersOpen(true);
-                }}
+                onLongPress={() => openCommunityMembers(abroad)}
               />
             ) : null}
             {home ? (
@@ -766,15 +824,10 @@ export function CommunityScreen({
                   activeSlug === 'general'
                 }
                 onPress={() => switchSchool(home.id)}
-                onLongPress={() => {
-                  setTripMembers(null);
-                  setMembersTitle(home.name);
-                  setActiveCommunityId(home.id);
-                  setMembersOpen(true);
-                }}
+                onLongPress={() => openCommunityMembers(home)}
               />
             ) : null}
-          </View>
+          </ScrollView>
           {schoolChannelId ? (
             <View style={styles.moreWrap}>
               <Pressable
@@ -791,6 +844,22 @@ export function CommunityScreen({
               </Pressable>
               {muteMenuOpen ? (
                 <View style={styles.moreMenu}>
+                  {activeCommunity ? (
+                    <Pressable
+                      style={styles.moreMenuItem}
+                      onPress={() => {
+                        setMuteMenuOpen(false);
+                        openCommunityMembers(activeCommunity);
+                      }}
+                    >
+                      <Ionicons
+                        name="people-outline"
+                        size={18}
+                        color={colors.programBlue}
+                      />
+                      <Text style={styles.moreMenuText}>View members</Text>
+                    </Pressable>
+                  ) : null}
                   <Pressable
                     style={styles.moreMenuItem}
                     onPress={() => void toggleChannelMute()}
@@ -821,6 +890,7 @@ export function CommunityScreen({
               const mapped = getUserById(dmOtherId);
               if (mapped) {
                 setProfileUser(mapped);
+                Keyboard.dismiss();
                 setShowProfile(true);
                 return;
               }
@@ -847,6 +917,7 @@ export function CommunityScreen({
                 posts: [],
                 isVerifiedStudent: p.isVerifiedStudent,
               });
+              Keyboard.dismiss();
               setShowProfile(true);
             }}
           >
@@ -869,12 +940,12 @@ export function CommunityScreen({
           <View style={styles.emptySchools}>
             <Text style={styles.emptySchoolsTitle}>
               {me?.homeUniversity?.trim() || me?.studyAbroadProgram?.trim()
-                ? 'Connecting to your school chats…'
-                : 'No school chats yet'}
+                ? 'Connecting to your city & school chats…'
+                : 'No chats yet'}
             </Text>
             <Text style={styles.emptySchoolsBody}>
               {me?.homeUniversity?.trim() || me?.studyAbroadProgram?.trim()
-                ? 'You should see your study abroad and home school chats here. Tap Retry to join them again.'
+                ? 'You should see your city, study abroad, and home school chats here. Tap Retry to join them again.'
                 : 'Set your home school and study abroad program in Edit profile, then tap Retry.'}
             </Text>
             <Pressable
@@ -886,7 +957,9 @@ export function CommunityScreen({
                   setMe(nextMe);
                   setCommunities(next);
                   const first =
-                    next.find((c) => c.kind === 'abroad') ?? next[0];
+                    next.find((c) => c.kind === 'city') ??
+                    next.find((c) => c.kind === 'abroad') ??
+                    next[0];
                   setActiveCommunityId(first?.id ?? null);
                 })();
               }}
@@ -983,6 +1056,7 @@ export function CommunityScreen({
                         ...(trip.pendingInviteeIds ?? []),
                       ]),
                     ];
+                    setMembersCommunityId(null);
                     setTripMembers(people);
                     setMembersTitle(
                       `${trip.destinationCity} · ${people.length} going`,
@@ -1012,12 +1086,14 @@ export function CommunityScreen({
                     if (p) setPolls((x) => ({ ...x, [pollId]: p }));
                   }}
                   onViewPost={(postId) => onViewSharedPost?.(postId)}
+                  onViewAboutYou={onViewAboutYou}
                   onOpenTaggedTrip={onOpenTaggedTrip}
                   onAvatarPress={(userId) => {
                     const mapped = getUserById(userId);
                     const p = profiles[userId];
                     if (mapped) {
                       setProfileUser(mapped);
+                      Keyboard.dismiss();
                       setShowProfile(true);
                       return;
                     }
@@ -1045,6 +1121,7 @@ export function CommunityScreen({
                         posts: [],
                         isVerifiedStudent: p.isVerifiedStudent,
                       });
+                      Keyboard.dismiss();
                       setShowProfile(true);
                     }
                   }}
@@ -1054,38 +1131,44 @@ export function CommunityScreen({
           />
         </Animated.View>
 
-        {replyTo ? (
-          <View style={styles.replyBar}>
-            <Text style={styles.replyBarText} numberOfLines={1}>
-              Replying to {profiles[replyTo.senderId ?? '']?.firstName ?? 'message'}:{' '}
-              {replyTo.body}
-            </Text>
-            <Pressable onPress={() => setReplyTo(null)}>
-              <Ionicons name="close" size={18} color={colors.textMuted} />
-            </Pressable>
-          </View>
-        ) : null}
+        {/* Hide composer while profile is open — otherwise Message… peeks under the overlay. */}
+        {!showProfile ? (
+          <>
+            {replyTo ? (
+              <View style={styles.replyBar}>
+                <Text style={styles.replyBarText} numberOfLines={1}>
+                  Replying to{' '}
+                  {profiles[replyTo.senderId ?? '']?.firstName ?? 'message'}:{' '}
+                  {replyTo.body}
+                </Text>
+                <Pressable onPress={() => setReplyTo(null)}>
+                  <Ionicons name="close" size={18} color={colors.textMuted} />
+                </Pressable>
+              </View>
+            ) : null}
 
-        <View style={styles.composer}>
-          <Pressable style={styles.plus} onPress={() => setAttachOpen(true)}>
-            <Ionicons name="add" size={28} color={colors.white} />
-          </Pressable>
-          <TextInput
-            style={styles.input}
-            placeholder="Message…"
-            placeholderTextColor={colors.textMuted}
-            value={draft}
-            onChangeText={setDraft}
-            onSubmitEditing={sendText}
-            returnKeyType="send"
-            blurOnSubmit
-          />
-          {draft.trim() ? (
-            <Pressable style={styles.sendBtn} onPress={sendText}>
-              <Ionicons name="send" size={18} color={colors.programBlue} />
-            </Pressable>
-          ) : null}
-        </View>
+            <View style={styles.composer}>
+              <Pressable style={styles.plus} onPress={() => setAttachOpen(true)}>
+                <Ionicons name="add" size={28} color={colors.white} />
+              </Pressable>
+              <TextInput
+                style={styles.input}
+                placeholder="Message…"
+                placeholderTextColor={colors.textMuted}
+                value={draft}
+                onChangeText={setDraft}
+                onSubmitEditing={sendText}
+                returnKeyType="send"
+                blurOnSubmit
+              />
+              {draft.trim() ? (
+                <Pressable style={styles.sendBtn} onPress={sendText}>
+                  <Ionicons name="send" size={18} color={colors.programBlue} />
+                </Pressable>
+              ) : null}
+            </View>
+          </>
+        ) : null}
 
         <ChannelSidebar
           open={sidebarOpen}
@@ -1218,17 +1301,20 @@ export function CommunityScreen({
         <MembersSheet
           visible={membersOpen}
           title={membersTitle}
-          communityId={tripMembers ? null : activeCommunityId}
+          communityId={tripMembers ? null : membersCommunityId}
           memberIds={tripMembers ?? undefined}
           onClose={() => {
             setMembersOpen(false);
             setTripMembers(null);
+            setMembersCommunityId(null);
           }}
           onSelectUser={(user) => {
             setMembersOpen(false);
+            setMembersCommunityId(null);
             const mapped = getUserById(user.id);
             if (mapped) {
               setProfileUser(mapped);
+              Keyboard.dismiss();
               setShowProfile(true);
             } else {
               setProfileUser({
@@ -1252,6 +1338,7 @@ export function CommunityScreen({
                 albums: [],
                 posts: [],
               });
+              Keyboard.dismiss();
               setShowProfile(true);
             }
           }}
@@ -1271,7 +1358,12 @@ export function CommunityScreen({
         <ProfileModal
           visible={showProfile}
           user={profileUser}
+          overlayBottom={0}
           onClose={() => setShowProfile(false)}
+          onOpenSchool={(label, kind) => {
+            setShowProfile(false);
+            onOpenSchool?.(label, kind);
+          }}
           onAirMail={(userId) => {
             setShowProfile(false);
             void (async () => {
@@ -1310,6 +1402,7 @@ function SchoolPill({
   label,
   accent,
   logo,
+  icon,
   selected,
   onPress,
   onLongPress,
@@ -1317,6 +1410,7 @@ function SchoolPill({
   label: string;
   accent: string;
   logo?: string | null;
+  icon?: React.ComponentProps<typeof Ionicons>['name'];
   selected: boolean;
   onPress: () => void;
   onLongPress: () => void;
@@ -1325,6 +1419,7 @@ function SchoolPill({
     <Pressable
       onPress={onPress}
       onLongPress={onLongPress}
+      delayLongPress={350}
       style={[
         styles.pill,
         {
@@ -1335,6 +1430,10 @@ function SchoolPill({
     >
       {logo ? (
         <Image source={toImageSource(logo)} style={styles.pillLogoImg} />
+      ) : icon ? (
+        <View style={[styles.pillLogo, { backgroundColor: accent }]}>
+          <Ionicons name={icon} size={12} color={colors.white} />
+        </View>
       ) : (
         <View style={[styles.pillLogo, { backgroundColor: accent }]} />
       )}
@@ -1437,6 +1536,9 @@ const styles = StyleSheet.create({
     height: 50,
     backgroundColor: '#D9D9D9',
     borderRadius: 40,
+  },
+  pillsTrackContent: {
+    flexGrow: 1,
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 8,
@@ -1511,7 +1613,13 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 0 },
     maxWidth: '52%',
   },
-  pillLogo: { width: 20, height: 20, borderRadius: 10 },
+  pillLogo: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   pillLogoImg: {
     width: 20,
     height: 20,

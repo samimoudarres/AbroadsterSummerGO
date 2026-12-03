@@ -997,4 +997,18 @@ export const STUDY_ABROAD_PROGRAMS: StudyProgramSeed[] = [
     domains: ['ciee.org'],
     accentHex: '#0051FF',
   },
+  // Multi-country floating campus (ISE / CSU academic partner). Pin = Fort Collins HQ.
+  {
+    slug: 'semester-at-sea',
+    name: 'Semester at Sea',
+    shortName: 'Semester at Sea',
+    provider: 'Institute for Shipboard Education',
+    city: 'Fort Collins',
+    country: 'United States',
+    latitude: 40.5349,
+    longitude: -105.0423,
+    address: '3801 Automation Way, Suite 120, Fort Collins, CO 80525',
+    domains: ['semesteratsea.org'],
+    accentHex: '#0B5C75',
+  },
 ];

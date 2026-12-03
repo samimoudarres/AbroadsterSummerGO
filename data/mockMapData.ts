@@ -22,10 +22,7 @@ import type {
   UserProfile,
 } from './types';
 import { scatterAround } from '../lib/userLocation';
-import {
-  buildFilterChips,
-  listStudyProgramPins,
-} from '../lib/schools/catalog';
+import { buildFilterChips } from '../lib/schools/catalog';
 
 /** Paris neighborhood hubs — seed users cluster naturally around these, not in lines. */
 const PARIS_NEIGHBORHOODS = [
@@ -442,11 +439,11 @@ export const trips: TripPin[] = [
   },
 ];
 
-export const programs: ProgramPin[] = listStudyProgramPins().map((p) => ({
-  ...p,
-  // Prefer real seed roster size; never invent a demo hash count.
-  studentCount: getProgramStudents(p.name).length,
-}));
+/**
+ * Do NOT materialize the full study-program catalog here — that freezes the map.
+ * Map pins are resolved on demand (your program + friends' programs only).
+ */
+export const programs: ProgramPin[] = [];
 
 export const filterChips: FilterChip[] = buildFilterChips();
 

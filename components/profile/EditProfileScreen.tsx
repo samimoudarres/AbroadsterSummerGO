@@ -61,6 +61,13 @@ export function EditProfileScreen({
   const [cityHits, setCityHits] = useState<PlaceSuggestion[]>([]);
   const [citySearching, setCitySearching] = useState(false);
   const [showCityHits, setShowCityHits] = useState(false);
+  const [programNeedsCity, setProgramNeedsCity] = useState(false);
+  const [hostLatitude, setHostLatitude] = useState<number | null>(
+    typeof profile.hostLatitude === 'number' ? profile.hostLatitude : null,
+  );
+  const [hostLongitude, setHostLongitude] = useState<number | null>(
+    typeof profile.hostLongitude === 'number' ? profile.hostLongitude : null,
+  );
   const [avatarUri, setAvatarUri] = useState<string | null>(
     typeof profile.avatar === 'string' ? profile.avatar : null,
   );
@@ -103,6 +110,8 @@ export function EditProfileScreen({
   const pickCity = (place: PlaceSuggestion) => {
     setHostCity(place.cityName);
     if (place.countryName) setHostCountry(place.countryName);
+    setHostLatitude(place.latitude);
+    setHostLongitude(place.longitude);
     setShowCityHits(false);
     setCityHits([]);
   };
@@ -136,6 +145,24 @@ export function EditProfileScreen({
       if (avatarUri && avatarUri !== profile.avatar) {
         await chatRepo.updateMyAvatar(avatarUri);
       }
+      if (programNeedsCity && (!hostCity.trim() || hostLatitude == null || hostLongitude == null)) {
+        setError('Select your study abroad city so we can place your program on the map.');
+        setBusy(false);
+        return;
+      }
+      if (programNeedsCity && hostLatitude != null && hostLongitude != null) {
+        try {
+          await chatRepo.upsertCustomStudyProgram({
+            name: abroadProgram.trim(),
+            city: hostCity.trim(),
+            country: hostCountry.trim() || 'Abroad',
+            latitude: hostLatitude,
+            longitude: hostLongitude,
+          });
+        } catch {
+          // best-effort catalog share
+        }
+      }
       const updated = await chatRepo.updateMyProfile({
         firstName: firstName.trim(),
         lastName: lastName.trim(),
@@ -145,6 +172,8 @@ export function EditProfileScreen({
         semester: semester.trim() || null,
         hostCity: hostCity.trim() || null,
         hostCountry: hostCountry.trim() || null,
+        hostLatitude,
+        hostLongitude,
       });
       onSaved(updated);
       setOkMsg('Profile saved.');
@@ -285,24 +314,39 @@ export function EditProfileScreen({
               <SchoolPicker
                 value={abroadProgram}
                 mode="all"
+                allowCustomProgram
                 placeholder="Search program or local university…"
                 onSelect={(r) => {
                   if (r.kind === 'program') {
+                    const hasCoords =
+                      Number.isFinite(r.item.latitude) &&
+                      Number.isFinite(r.item.longitude) &&
+                      !!r.item.city?.trim();
                     setAbroadProgram(r.item.name);
                     if (r.item.city) setHostCity(r.item.city);
                     if (r.item.country) setHostCountry(r.item.country);
+                    setHostLatitude(hasCoords ? r.item.latitude : null);
+                    setHostLongitude(hasCoords ? r.item.longitude : null);
+                    setProgramNeedsCity(!hasCoords);
+                    if (!hasCoords) setShowCityHits(true);
                   } else if (r.kind === 'institution') {
                     setAbroadProgram(r.item.name);
                     if (r.item.country) setHostCountry(r.item.country);
+                    setHostCity('');
+                    setHostLatitude(null);
+                    setHostLongitude(null);
+                    setProgramNeedsCity(true);
+                    setShowCityHits(true);
+                  } else if (r.kind === 'custom') {
+                    setAbroadProgram(r.name);
+                    setHostCity('');
+                    setHostCountry('');
+                    setHostLatitude(null);
+                    setHostLongitude(null);
+                    setProgramNeedsCity(true);
+                    setShowCityHits(true);
                   }
                 }}
-              />
-              <TextInput
-                style={[styles.input, { marginTop: 8 }]}
-                value={abroadProgram}
-                onChangeText={setAbroadProgram}
-                placeholder="Or type program name"
-                placeholderTextColor={colors.textMuted}
               />
 
               <Text style={styles.label}>Semester</Text>
@@ -327,12 +371,22 @@ export function EditProfileScreen({
                   );
                 })}
               </View>
-              <Text style={styles.label}>Host city</Text>
+              <Text style={styles.label}>
+                {programNeedsCity ? 'Study abroad city' : 'Host city'}
+              </Text>
+              {programNeedsCity ? (
+                <Text style={styles.fieldHint}>
+                  This program isn’t on the shared list yet — pick the city
+                  you’ll live in so it can show on the map for others.
+                </Text>
+              ) : null}
               <TextInput
                 style={styles.input}
                 value={hostCity}
                 onChangeText={(t) => {
                   setHostCity(t);
+                  setHostLatitude(null);
+                  setHostLongitude(null);
                   setShowCityHits(true);
                 }}
                 onFocus={() => setShowCityHits(true)}

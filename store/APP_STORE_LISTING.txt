@@ -66,9 +66,10 @@ Data Linked to You:
 • Location — Precise location while using the map (When-In-Use GPS) so your pin and nearby list show the city you are actually in; plus approximate host city from your profile
 • Usage Data — App interactions used to deliver in-app activity / notifications
 
-Tracking: No
-Do we use data for tracking across apps/websites? No
-NSUserTrackingUsageDescription: not used (no ATT prompt)
+Tracking: Yes (Meta App Events / advertising measurement)
+Do we use data for tracking across apps/websites? Yes — device advertising ID (when ATT allowed) and product-interaction events shared with Meta for App Promotion measurement
+NSUserTrackingUsageDescription: used (ATT prompt after sign-in)
+Update App Privacy before the next App Store submission that includes the Meta SDK.
 
 ## Review Notes (paste into App Review Information → Notes)
 Abroadster is a social app for university students studying abroad (13+).

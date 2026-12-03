@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   Linking,
   Pressable,
@@ -56,12 +55,10 @@ export function SettingsScreen({
   const edgeBack = useEdgeSwipeBack(onClose);
   const [settings, setSettings] = useState<UserSettings>(emptyUserSettings());
   const [blocked, setBlocked] = useState<ChatProfile[]>([]);
-  const [loading, setLoading] = useState(true);
   const [masterNotif, setMasterNotif] = useState(true);
   const [loggingOut, setLoggingOut] = useState(false);
 
   const load = useCallback(async () => {
-    setLoading(true);
     try {
       const [s, blockedList] = await Promise.all([
         chatRepo.getMySettings(),
@@ -73,8 +70,8 @@ export function SettingsScreen({
       );
       setMasterNotif(!anyOff);
       setBlocked(blockedList);
-    } finally {
-      setLoading(false);
+    } catch {
+      // keep defaults — screen already visible
     }
   }, []);
 
@@ -192,12 +189,7 @@ export function SettingsScreen({
         }
       />
 
-      {loading ? (
-        <View style={styles.loading}>
-          <ActivityIndicator color={colors.brandTeal} />
-        </View>
-      ) : (
-        <ScrollView
+      <ScrollView
           contentContainerStyle={styles.scroll}
           showsVerticalScrollIndicator={false}
         >
@@ -373,7 +365,6 @@ export function SettingsScreen({
 
           <Text style={styles.hint}>Signed in as {profile.fullName}</Text>
         </ScrollView>
-      )}
     </View>
     </GestureDetector>
   );

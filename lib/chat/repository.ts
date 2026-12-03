@@ -5,8 +5,11 @@ import {
   contentTypeForUpload,
   extensionForUpload,
   optimizeLocalImageForUpload,
+  optimizeLocalImagePair,
+  thumbStoragePath,
 } from '../images/uploadOptimize';
 import { mapPool } from '../async/mapPool';
+import { withTimeout, withTimeoutFallback } from '../async/withTimeout';
 import type {
   AlbumPhoto,
   ChatChannel,
@@ -32,7 +35,6 @@ import { DEFAULT_CROP } from '../feed/collageLayouts';
 import { ALBUM_PLACEHOLDER_PHOTOS } from '../trips/albumPlaceholders';
 import { computeExplorerScoreMiles } from '../explorerScore';
 import {
-  getLocalStudyPrograms,
   getProgramByName,
   programToPin,
   resolveSchoolVisual as resolveSchoolVisualLocal,
@@ -51,9 +53,114 @@ import { countryKeyFromName } from '../passport/countries';
 import { tripInviteShareUrl } from '../trips/inviteLinks';
 
 export { DEMO_ME_ID };
+import {
+  allowDemoSeedMerge,
+  allowOfflineDemoDirectory,
+} from '../demoFlags';
 
 /** Auth user id when signed into Supabase (hybrid with demo directory). */
 let cachedAuthUserId: string | null = null;
+/** In-memory me profile — map cold start must not re-hit the network every time. */
+let cachedMeProfile: ChatProfile | null = null;
+let cachedMeAt = 0;
+const ME_CACHE_MS = 90_000;
+let ensureMyProfileDone = false;
+let ensureMyProfileInflight: Promise<void> | null = null;
+
+/** Deduplicate / short-cache trip channel list (stops GET+PATCH storms). */
+let listMyTripChannelsInflight: Promise<TripChannel[]> | null = null;
+let listMyTripChannelsCache: { at: number; value: TripChannel[] } | null =
+  null;
+const LIST_MY_TRIP_CHANNELS_TTL_MS = 30_000;
+
+const AUTH_SESSION_MS = 5000;
+const PROFILE_ENSURE_MS = 10_000;
+
+/** Prefer local session (fast) over getUser() network round-trip. */
+async function getAuthUser() {
+  if (!supabase) return null;
+  const {
+    data: { session },
+  } = await withTimeoutFallback(
+    supabase.auth.getSession(),
+    AUTH_SESSION_MS,
+    { data: { session: null }, error: null },
+    'getAuthUser.getSession',
+  );
+  if (session?.user) return session.user;
+  // Don't block cold open on a hung getUser network call.
+  try {
+    const {
+      data: { user },
+    } = await withTimeout(
+      supabase.auth.getUser(),
+      AUTH_SESSION_MS,
+      'getAuthUser.getUser',
+    );
+    return user ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Best-effort me pin for instant map paint (may be slightly stale). */
+export function peekCachedMe(): ChatProfile | null {
+  return cachedMeProfile;
+}
+
+export function clearCachedMe() {
+  cachedMeProfile = null;
+  cachedMeAt = 0;
+  ensureMyProfileDone = false;
+  cachedAuthUserId = null;
+  void import('../startupCache')
+    .then((m) => m.clearStartupCaches())
+    .catch(() => {});
+}
+
+/**
+ * Bind the signed-in user id from AuthProvider so useLive() stays true during
+ * Auth API outages (getSession timeout) instead of falling through to demo.
+ */
+export function bindSessionUserId(userId: string | null) {
+  cachedAuthUserId = userId && isUuid(userId) ? userId : null;
+}
+
+/** Hydrate in-memory me from disk so map/home paint before network. */
+export async function hydrateCachedMeFromDisk(): Promise<ChatProfile | null> {
+  try {
+    const { loadCachedMeProfile } = await import('../startupCache');
+    const disk = await loadCachedMeProfile();
+    if (!disk?.id) return null;
+    if (
+      cachedAuthUserId &&
+      disk.id !== cachedAuthUserId &&
+      isUuid(cachedAuthUserId)
+    ) {
+      return null;
+    }
+    cachedMeProfile = disk;
+    cachedMeAt = Date.now();
+    if (isUuid(disk.id)) cachedAuthUserId = disk.id;
+    return disk;
+  } catch {
+    return null;
+  }
+}
+
+function persistMeProfile(profile: ChatProfile) {
+  cachedMeProfile = profile;
+  cachedMeAt = Date.now();
+  void import('../startupCache')
+    .then((m) => m.saveCachedMeProfile(profile))
+    .catch(() => {});
+}
+
+/** Personal data when Supabase is configured but there is no live session. */
+function emptyWhenLiveApp<T>(demoValue: T, empty: T): T {
+  if (!allowOfflineDemoDirectory()) return empty;
+  return demoValue;
+}
 
 /** True when this sender is the person currently using the app. */
 export function isOwnSender(
@@ -124,10 +231,41 @@ export function isTripParticipant(
 /** Use live Supabase only when keys exist AND a user session is present. */
 async function useLive(): Promise<boolean> {
   if (!hasSupabase || !supabase) return false;
+  // Fast path: we already know who is signed in from a prior call this session.
+  if (cachedAuthUserId) return true;
   const {
     data: { session },
-  } = await supabase.auth.getSession();
-  return Boolean(session?.user);
+  } = await withTimeoutFallback(
+    supabase.auth.getSession(),
+    AUTH_SESSION_MS,
+    { data: { session: null }, error: null },
+    'useLive.getSession',
+  );
+  if (session?.user) {
+    cachedAuthUserId = session.user.id;
+    return true;
+  }
+  // Outage / lock stall: if we have a cached me profile, keep treating as live
+  // so feed/map/profile don't fall through to empty demo results.
+  return Boolean(cachedMeProfile?.id);
+}
+
+/**
+ * Stricter than useLive for real UUID chat targets. getSession() can be briefly
+ * empty after resume; falling through to the demo store then makes AirMail look
+ * like it "sent" while Messages (live) stays empty.
+ */
+async function useLiveStrict(): Promise<boolean> {
+  if (await useLive()) return true;
+  if (!hasSupabase || !supabase) return false;
+  try {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    return Boolean(user);
+  } catch {
+    return false;
+  }
 }
 
 /** Demo directory ids are like user-chelsea / dm-abc123 — not Postgres UUIDs. */
@@ -144,129 +282,171 @@ function isDemoTarget(target: ChatTarget): boolean {
 
 export const chatMeId = () => (hasSupabase ? undefined : DEMO_ME_ID);
 
-export { allowDemoSeedMerge } from '../demoFlags';
-import { allowDemoSeedMerge } from '../demoFlags';
+export { allowDemoSeedMerge };
 
 export async function initChat() {
-  // Live session: ensure profile first; defer demo hydrate (E8)
+  // Live session: ensure profile first; never hydrate demo identity with Supabase.
   if (hasSupabase && supabase) {
     const {
       data: { session },
-    } = await supabase.auth.getSession();
-    if (session) {
-      await ensureMyProfile();
-      // Do not hydrate demo seed while a real account is signed in.
-      return;
+    } = await withTimeoutFallback(
+      supabase.auth.getSession(),
+      AUTH_SESSION_MS,
+      { data: { session: null }, error: null },
+      'initChat.getSession',
+    );
+    if (session?.user?.id) {
+      cachedAuthUserId = session.user.id;
     }
+    if (session || cachedAuthUserId || cachedMeProfile) {
+      try {
+        await withTimeout(
+          ensureMyProfile(),
+          PROFILE_ENSURE_MS,
+          'initChat.ensureMyProfile',
+        );
+      } catch {
+        // Profile ensure stalled — open the shell on cache; retry next call.
+      }
+    }
+    // Production: never load the fake Sam Rivera directory.
+    return;
   }
-  // Offline / welcome — load local demo directory
+  // Offline / no Supabase keys — local demo directory only
   await loadDemoState();
 }
 
 /** Create/backfill the signed-in user's profile + default avatar_url (Instagram-style). */
 async function ensureMyProfile(): Promise<void> {
   if (!hasSupabase || !supabase) return;
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return;
-  cachedAuthUserId = user.id;
-
-  const { data: existing } = await supabase
-    .from('profiles')
-    .select('*')
-    .eq('id', user.id)
-    .maybeSingle();
-
-  const meta = user.user_metadata ?? {};
-  const firstName =
-    (meta.first_name as string) ||
-    (meta.full_name as string)?.split(' ')[0] ||
-    user.email?.split('@')[0] ||
-    'Abroadster';
-  const lastName =
-    (meta.last_name as string) ||
-    (meta.full_name as string)?.split(' ').slice(1).join(' ') ||
-    '';
-  const fullName =
-    (meta.full_name as string) ||
-    [firstName, lastName].filter(Boolean).join(' ') ||
-    firstName;
-  // Never invent UT Austin / NYU — only schools the user actually selected (auth metadata)
-  const homeUniversity = String(meta.home_university ?? '').trim();
-  const studyAbroadProgram = String(meta.study_abroad_program ?? '').trim();
-  const homeVisual = homeUniversity
-    ? resolveSchoolVisualLocal({ name: homeUniversity })
-    : null;
-  const abroadVisual = studyAbroadProgram
-    ? resolveSchoolVisualLocal({ name: studyAbroadProgram })
-    : null;
-  const avatarUrl =
-    (existing?.avatar_url as string | null) ||
-    (meta.avatar_url as string) ||
-    defaultAvatarUrl(fullName);
-
-  if (!existing) {
-    // profiles.home_university / study_abroad_program are NOT NULL — only insert when we
-    // have real schools (auth trigger usually created the row already).
-    if (homeUniversity && studyAbroadProgram) {
-      await supabase.from('profiles').insert({
-        id: user.id,
-        first_name: firstName,
-        last_name: lastName,
-        full_name: fullName,
-        avatar_url: avatarUrl,
-        home_university: homeUniversity,
-        study_abroad_program: studyAbroadProgram,
-        home_accent: homeVisual?.accent || '#175864',
-        abroad_accent: abroadVisual?.accent || '#175864',
-        phone_number: (meta.phone_number as string) || null,
-        date_of_birth: (meta.date_of_birth as string) || null,
-        student_email: (meta.student_email as string) || null,
-        is_verified_student: Boolean(meta.is_verified_student),
-        login_email: user.email ?? null,
-      });
+  if (ensureMyProfileDone) return;
+  if (ensureMyProfileInflight) {
+    try {
+      await withTimeout(
+        ensureMyProfileInflight,
+        PROFILE_ENSURE_MS,
+        'ensureMyProfile.wait',
+      );
+    } catch {
+      // Prior attempt stuck — don't block this caller forever.
     }
-  } else {
-    const patch: Record<string, unknown> = {};
-    if (!existing.avatar_url) patch.avatar_url = avatarUrl;
-    // Backfill schools from auth metadata when profile row is missing them
-    if (homeUniversity && !String(existing.home_university ?? '').trim()) {
-      patch.home_university = homeUniversity;
-      if (homeVisual?.accent) patch.home_accent = homeVisual.accent;
-    }
-    if (
-      studyAbroadProgram &&
-      !String(existing.study_abroad_program ?? '').trim()
-    ) {
-      patch.study_abroad_program = studyAbroadProgram;
-      if (abroadVisual?.accent) patch.abroad_accent = abroadVisual.accent;
-    }
-    if (Object.keys(patch).length) {
-      await supabase.from('profiles').update(patch).eq('id', user.id);
-    }
+    return;
   }
 
-  // Always auto-join home + abroad school chats when schools exist
-  const { data: latest } = await supabase
-    .from('profiles')
-    .select('home_university, study_abroad_program')
-    .eq('id', user.id)
-    .maybeSingle();
-  const home =
-    String(latest?.home_university ?? '').trim() || homeUniversity;
-  const abroad =
-    String(latest?.study_abroad_program ?? '').trim() || studyAbroadProgram;
-  if (home || abroad) {
-    // Never block profile/chat open on community sync (RLS / RPC can be slow).
-    void (async () => {
-      try {
-        await supabase.rpc('sync_profile_communities', { p_user_id: user.id });
-      } catch {
-        // ignore
+  ensureMyProfileInflight = (async () => {
+    const user = await getAuthUser();
+    if (!user) return;
+    cachedAuthUserId = user.id;
+
+    const { data: existing } = await supabase!
+      .from('profiles')
+      .select('*')
+      .eq('id', user.id)
+      .maybeSingle();
+
+    const meta = user.user_metadata ?? {};
+    const firstName =
+      (meta.first_name as string) ||
+      (meta.full_name as string)?.split(' ')[0] ||
+      user.email?.split('@')[0] ||
+      'Abroadster';
+    const lastName =
+      (meta.last_name as string) ||
+      (meta.full_name as string)?.split(' ').slice(1).join(' ') ||
+      '';
+    const fullName =
+      (meta.full_name as string) ||
+      [firstName, lastName].filter(Boolean).join(' ') ||
+      firstName;
+    // Never invent UT Austin / NYU — only schools the user actually selected (auth metadata)
+    const homeUniversity = String(meta.home_university ?? '').trim();
+    const studyAbroadProgram = String(meta.study_abroad_program ?? '').trim();
+    const homeVisual = homeUniversity
+      ? resolveSchoolVisualLocal({ name: homeUniversity })
+      : null;
+    const abroadVisual = studyAbroadProgram
+      ? resolveSchoolVisualLocal({ name: studyAbroadProgram })
+      : null;
+    const avatarUrl =
+      (existing?.avatar_url as string | null) ||
+      (meta.avatar_url as string) ||
+      defaultAvatarUrl(fullName);
+
+    let row = existing;
+    if (!existing) {
+      // profiles.home_university / study_abroad_program are NOT NULL — only insert when we
+      // have real schools (auth trigger usually created the row already).
+      if (homeUniversity && studyAbroadProgram) {
+        await supabase!.from('profiles').insert({
+          id: user.id,
+          first_name: firstName,
+          last_name: lastName,
+          full_name: fullName,
+          avatar_url: avatarUrl,
+          home_university: homeUniversity,
+          study_abroad_program: studyAbroadProgram,
+          home_accent: homeVisual?.accent || '#175864',
+          abroad_accent: abroadVisual?.accent || '#175864',
+          phone_number: (meta.phone_number as string) || null,
+          date_of_birth: (meta.date_of_birth as string) || null,
+          student_email: (meta.student_email as string) || null,
+          is_verified_student: Boolean(meta.is_verified_student),
+          login_email: user.email ?? null,
+        });
+        const { data: created } = await supabase!
+          .from('profiles')
+          .select('*')
+          .eq('id', user.id)
+          .maybeSingle();
+        row = created;
       }
-    })();
-  }
+    } else {
+      const patch: Record<string, unknown> = {};
+      if (!existing.avatar_url) patch.avatar_url = avatarUrl;
+      // Backfill schools from auth metadata when profile row is missing them
+      if (homeUniversity && !String(existing.home_university ?? '').trim()) {
+        patch.home_university = homeUniversity;
+        if (homeVisual?.accent) patch.home_accent = homeVisual.accent;
+      }
+      if (
+        studyAbroadProgram &&
+        !String(existing.study_abroad_program ?? '').trim()
+      ) {
+        patch.study_abroad_program = studyAbroadProgram;
+        if (abroadVisual?.accent) patch.abroad_accent = abroadVisual.accent;
+      }
+      if (Object.keys(patch).length) {
+        await supabase!.from('profiles').update(patch).eq('id', user.id);
+        row = { ...existing, ...patch };
+      }
+    }
+
+    if (row) {
+      persistMeProfile(mapProfile(row));
+    }
+
+    const home =
+      String(row?.home_university ?? '').trim() || homeUniversity;
+    const abroad =
+      String(row?.study_abroad_program ?? '').trim() || studyAbroadProgram;
+    if (home || abroad) {
+      // Never block profile/chat open on community sync (RLS / RPC can be slow).
+      void (async () => {
+        try {
+          await supabase!.rpc('sync_profile_communities', {
+            p_user_id: user.id,
+          });
+        } catch {
+          // ignore
+        }
+      })();
+    }
+    ensureMyProfileDone = true;
+  })().finally(() => {
+    ensureMyProfileInflight = null;
+  });
+
+  return ensureMyProfileInflight;
 }
 
 /** Normalize jsonb / array RPC payloads from Supabase. */
@@ -300,12 +480,20 @@ function decorateCommunityVisuals(
   });
 }
 
-/** Prefer one abroad + one home community (matching profile names when possible). */
+/** Prefer one city + one abroad + one home (matching profile names when possible). */
 function pickPrimarySchoolCommunities(
   communities: ChatCommunity[],
   me: ChatProfile,
 ): ChatCommunity[] {
   const norm = (s: string) => s.trim().toLowerCase();
+  const hostCity = (me.hostCity || '').split(',')[0]?.trim() || '';
+  const city =
+    communities.find(
+      (c) =>
+        c.kind === 'city' &&
+        hostCity &&
+        norm(c.name) === norm(hostCity),
+    ) ?? communities.find((c) => c.kind === 'city');
   const abroad =
     communities.find(
       (c) =>
@@ -320,7 +508,7 @@ function pickPrimarySchoolCommunities(
         me.homeUniversity &&
         norm(c.name) === norm(me.homeUniversity),
     ) ?? communities.find((c) => c.kind === 'home');
-  return [abroad, home].filter(Boolean) as ChatCommunity[];
+  return [city, abroad, home].filter(Boolean) as ChatCommunity[];
 }
 
 async function uriToDataUrl(uri: string): Promise<string> {
@@ -385,9 +573,17 @@ function normalizeNotificationData(data: Record<string, unknown> | null | undefi
   const d = data ?? {};
   return {
     ...d,
+    actorId:
+      (d.actorId as string) ||
+      (d.actor_id as string) ||
+      undefined,
     fromUserId:
       (d.fromUserId as string) ||
       (d.from_user_id as string) ||
+      (d.actorId as string) ||
+      (d.actor_id as string) ||
+      (d.userId as string) ||
+      (d.user_id as string) ||
       (d.ownerId as string) ||
       (d.owner_id as string) ||
       (d.inviterId as string) ||
@@ -477,10 +673,40 @@ async function persistHostPassportDirect(
 
 const chatListeners = new Set<() => void>();
 
+/** Short TTL for block-list RPC — called from feed/search/DM paths; blocks change rarely. */
+let blockedEitherCache: { ids: string[]; at: number } | null = null;
+const BLOCKED_EITHER_CACHE_MS = 60_000;
+
+/** School community pills — avoid hammering get_my_school_communities on every tab. */
+let myCommunitiesCache: { rows: ChatCommunity[]; at: number } | null = null;
+const MY_COMMUNITIES_CACHE_MS = 45_000;
+
+function invalidateBlockedEitherCache() {
+  blockedEitherCache = null;
+}
+
+function invalidateMyCommunitiesCache() {
+  myCommunitiesCache = null;
+}
+
+/** Bust trip-channel list cache (call only on trip join/leave/create). */
+export function invalidateMyTripChannelsCache() {
+  listMyTripChannelsCache = null;
+}
+
 /** Notify hybrid/demo + live UI listeners (messages, trips, nav badges). */
 export function notifyChatListeners() {
   chatListeners.forEach((l) => l());
   // Demo bus still drives offline / seed-directory updates
+}
+
+/** Short TTL so ChannelSidebar + unread badge share one inbox RPC. */
+let dmInboxCache: { at: number; threads: DmThread[] } | null = null;
+let dmInboxInflight: Promise<DmThread[]> | null = null;
+const DM_INBOX_TTL_MS = 2500;
+
+export function invalidateDmInboxCache() {
+  dmInboxCache = null;
 }
 
 export function subscribeChat(listener: () => void) {
@@ -542,35 +768,139 @@ export function subscribeMessages(
 
 export const chatRepo = {
   async getMe(): Promise<ChatProfile> {
-    if (!(await useLive())) return demoChat.getMe();
-    const {
-      data: { user },
-    } = await supabase!.auth.getUser();
-    if (!user) return demoChat.getMe();
-    cachedAuthUserId = user.id;
+    if (!(await useLive())) {
+      if (!allowOfflineDemoDirectory()) {
+        const warm = peekCachedMe();
+        if (warm) return warm;
+        throw new Error('Not signed in');
+      }
+      return demoChat.getMe();
+    }
+    const warm = peekCachedMe();
+    if (warm) return warm;
+
+    const user = await getAuthUser();
+    const userId = user?.id || cachedAuthUserId;
+    if (!userId) {
+      if (!allowOfflineDemoDirectory()) {
+        throw new Error('Not signed in');
+      }
+      return demoChat.getMe();
+    }
+    cachedAuthUserId = userId;
     await ensureMyProfile();
+    if (cachedMeProfile && cachedMeProfile.id === userId) {
+      return cachedMeProfile;
+    }
     const { data, error } = await supabase!
       .from('profiles')
       .select('*')
-      .eq('id', user.id)
-      .single();
-    if (error || !data) throw error ?? new Error('No profile');
-    return mapProfile(data);
+      .eq('id', userId)
+      .maybeSingle();
+    if (data) {
+      persistMeProfile(mapProfile(data));
+      return cachedMeProfile!;
+    }
+    // Auth outage / profile lag: never fall back to demo identity.
+    if (cachedMeProfile?.id === userId) return cachedMeProfile;
+    try {
+      const { loadAuthSnapshot } = await import('../auth/authStorage');
+      const snap = await loadAuthSnapshot();
+      if (snap?.userId === userId) {
+        const stub: ChatProfile = {
+          id: userId,
+          firstName: snap.firstName || 'Abroadster',
+          lastName: snap.lastName || '',
+          fullName:
+            `${snap.firstName || ''} ${snap.lastName || ''}`.trim() ||
+            'Abroadster',
+          avatar: defaultAvatarUrl(
+            `${snap.firstName || ''} ${snap.lastName || ''}`.trim() ||
+              'Abroadster',
+          ),
+          homeUniversity: '',
+          studyAbroadProgram: '',
+          homeAccent: '#175864',
+          abroadAccent: '#E8A838',
+        };
+        persistMeProfile(stub);
+        return stub;
+      }
+    } catch {
+      // ignore
+    }
+    throw error ?? new Error('No profile');
   },
 
   async getProfile(userId: string) {
     if (!isUuid(userId) || !(await useLive())) {
-      return demoChat.getProfile(userId);
+      return emptyWhenLiveApp(await demoChat.getProfile(userId), null);
     }
     const { data } = await supabase!.from('profiles').select('*').eq('id', userId).maybeSingle();
     if (data) return mapProfile(data);
+    if (!allowOfflineDemoDirectory()) {
+      throw new Error('Profile not found');
+    }
     return demoChat.getProfile(userId);
   },
 
   async listProfiles() {
-    if (!(await useLive())) return demoChat.listProfiles();
+    if (!(await useLive())) {
+      return emptyWhenLiveApp(await demoChat.listProfiles(), []);
+    }
     const { data } = await supabase!.from('profiles').select('*');
     return (data ?? []).map(mapProfile);
+  },
+
+  /**
+   * Guest map browse — study-abroad pins without a signed-in session.
+   * Uses a security-definer RPC granted to anon (Supabase, not Node).
+   */
+  async listGuestMapProfiles(limit = 1200): Promise<ChatProfile[]> {
+    if (!hasSupabase || !supabase) {
+      return demoChat.listProfiles();
+    }
+    try {
+      const { data, error } = await supabase.rpc('list_guest_map_profiles', {
+        p_limit: limit,
+      });
+      if (!error && Array.isArray(data)) {
+        return data.map(mapProfile);
+      }
+    } catch {
+      // fall through
+    }
+    try {
+      // profiles read policy is public; still works with the anon key
+      const { data } = await supabase.from('profiles').select('*').limit(limit);
+      return (data ?? []).map(mapProfile);
+    } catch {
+      return demoChat.listProfiles();
+    }
+  },
+
+  /** Batch profile fetch by ids (chunked) — avoids N× getProfile. */
+  async listProfilesByIds(ids: string[]): Promise<ChatProfile[]> {
+    const unique = [...new Set(ids.filter((id) => isUuid(id)))];
+    if (!unique.length) return [];
+    if (!(await useLive())) {
+      const out: ChatProfile[] = [];
+      for (const id of unique) {
+        const p = await demoChat.getProfile(id);
+        if (p) out.push(p);
+      }
+      return out;
+    }
+    const out: ChatProfile[] = [];
+    for (let i = 0; i < unique.length; i += 80) {
+      const chunk = unique.slice(i, i + 80);
+      const { data } = await supabase!
+        .from('profiles')
+        .select('*')
+        .in('id', chunk);
+      for (const row of data ?? []) out.push(mapProfile(row));
+    }
+    return out;
   },
 
   /**
@@ -643,17 +973,73 @@ export const chatRepo = {
     };
   },
 
+  /**
+   * Find friends by semester — everyone on Abroadster studying abroad that term,
+   * for map pins at study-abroad school/city (not live GPS).
+   */
+  async listFindFriendsBySemester(
+    semester: string,
+    limit = 800,
+  ): Promise<ChatProfile[]> {
+    const sem = (semester || '').trim();
+    if (!sem) return [];
+    const { semesterMatchesFilter } = await import('../semesters');
+    if ((await useLive()) && supabase) {
+      try {
+        const { data, error } = await supabase.rpc(
+          'list_find_friends_by_semester',
+          {
+            p_semester: sem,
+            p_limit: limit,
+          },
+        );
+        if (!error && Array.isArray(data)) {
+          return data.map(mapProfile);
+        }
+      } catch {
+        // fall through
+      }
+      try {
+        const all = await this.listProfiles();
+        return all
+          .filter(
+            (p) =>
+              semesterMatchesFilter(p.semester, sem) &&
+              (p.locationPrivacy ?? 'exact') !== 'hidden',
+          )
+          .slice(0, limit);
+      } catch {
+        return [];
+      }
+    }
+    const all = await demoChat.listProfiles();
+    return all
+      .filter((p) => semesterMatchesFilter(p.semester, sem))
+      .slice(0, limit);
+  },
+
   async getMyCommunities(): Promise<ChatCommunity[]> {
-    if (!(await useLive())) return demoChat.getMyCommunities();
+    if (!(await useLive())) {
+      return emptyWhenLiveApp(await demoChat.getMyCommunities(), []);
+    }
+    const cachedAt = Date.now();
+    if (
+      myCommunitiesCache &&
+      cachedAt - myCommunitiesCache.at < MY_COMMUNITIES_CACHE_MS
+    ) {
+      return myCommunitiesCache.rows;
+    }
     // ensureMyProfile backfills schools from auth metadata + syncs memberships
     let me = await this.getMe();
 
+    const kindOrder = (k: ChatCommunity['kind']) =>
+      k === 'city' ? 0 : k === 'abroad' ? 1 : 2;
     const sortPills = (list: ChatCommunity[]) =>
       decorateCommunityVisuals(pickPrimarySchoolCommunities(list, me)).sort(
-        (a, b) => (a.kind === 'abroad' ? -1 : 1),
+        (a, b) => kindOrder(a.kind) - kindOrder(b.kind),
       );
 
-    // Preferred path: security-definer RPC auto-joins home + abroad and returns them
+    // Preferred path: security-definer RPC returns memberships (read-only).
     try {
       const { data, error } = await supabase!.rpc('get_my_school_communities');
       const rows = asRpcRows(data);
@@ -666,7 +1052,9 @@ export const chatRepo = {
           logoUri: c.logo_url ?? null,
           channelIds: (c.channel_ids ?? {}) as ChatCommunity['channelIds'],
         })) as ChatCommunity[];
-        return sortPills(mapped);
+        const sorted = sortPills(mapped);
+        myCommunitiesCache = { rows: sorted, at: Date.now() };
+        return sorted;
       }
     } catch {
       // fall through to sync + table read
@@ -730,7 +1118,7 @@ export const chatRepo = {
       if (!rpcErr) {
         const rows = asRpcRows(rpcRows);
         if (rows.length) {
-          return sortPills(
+          const sorted = sortPills(
             rows.map((c: any) => ({
               id: c.id,
               name: c.name,
@@ -740,6 +1128,8 @@ export const chatRepo = {
               channelIds: (c.channel_ids ?? {}) as ChatCommunity['channelIds'],
             })),
           );
+          myCommunitiesCache = { rows: sorted, at: Date.now() };
+          return sorted;
         }
       }
     } catch {
@@ -755,7 +1145,9 @@ export const chatRepo = {
     for (const row of memberships ?? []) {
       const c = (row as any).communities;
       if (!c) continue;
-      if (c.kind !== 'home' && c.kind !== 'abroad') continue;
+      if (c.kind !== 'home' && c.kind !== 'abroad' && c.kind !== 'city') {
+        continue;
+      }
       const { data: channels } = await supabase!
         .from('channels')
         .select('*')
@@ -797,12 +1189,35 @@ export const chatRepo = {
     if (!(await useLive()) || !isUuid(communityId)) {
       return demoChat.getCommunityMembers(communityId);
     }
+    // Prefer security-definer RPC (reliable for city/home/abroad; avoids RLS empties)
+    try {
+      const { data, error } = await supabase!.rpc('list_community_members', {
+        p_community_id: communityId,
+      });
+      if (!error && Array.isArray(data)) {
+        return data.map((row: any) =>
+          mapProfile({
+            id: row.id,
+            first_name: row.first_name,
+            last_name: row.last_name,
+            full_name: row.full_name,
+            avatar_url: row.avatar_url,
+            home_university: row.home_university,
+            study_abroad_program: row.study_abroad_program,
+            host_city: row.host_city,
+            host_country: row.host_country,
+            semester: row.semester,
+          }),
+        );
+      }
+    } catch {
+      // fall through
+    }
     const { data, error } = await supabase!
       .from('community_members')
       .select('profiles(*)')
       .eq('community_id', communityId);
     if (error) {
-      // Avoid hard-failing the UI while peer RLS is broken; members sheet stays empty.
       console.warn('getCommunityMembers', error.message);
       return [];
     }
@@ -887,10 +1302,13 @@ export const chatRepo = {
     postId?: string;
     metadata?: Record<string, unknown>;
   }) {
-    // Demo directory / non-UUID threads always use the stable demo "me" id so
-    // bubbles align with seed data and hybrid UUID sessions.
-    if (!(await useLive()) || isDemoTarget(input.target)) {
+    // Demo ids stay in the local seed store. UUID threads must hit Postgres —
+    // never demo (a brief empty getSession used to swallow AirMail silently).
+    if (isDemoTarget(input.target)) {
       return demoChat.sendMessage({ ...input, senderId: DEMO_ME_ID });
+    }
+    if (!(await useLiveStrict())) {
+      throw new Error('Sign in to send messages.');
     }
     const me = await this.getMe();
     if (input.target.type === 'dm' && isUuid(input.target.threadId)) {
@@ -927,9 +1345,10 @@ export const chatRepo = {
         p_metadata: input.metadata ?? {},
       },
     );
-    if (!rpcErr && rpcRow) {
+    const rpcMessage = Array.isArray(rpcRow) ? rpcRow[0] : rpcRow;
+    if (!rpcErr && rpcMessage) {
       notifyChatListeners();
-      const mapped = mapMessage(rpcRow);
+      const mapped = mapMessage(rpcMessage);
       if (!mapped.tripId && input.tripId) {
         return {
           ...mapped,
@@ -991,6 +1410,8 @@ export const chatRepo = {
     semester?: string | null;
     hostCity?: string | null;
     hostCountry?: string | null;
+    hostLatitude?: number | null;
+    hostLongitude?: number | null;
   }): Promise<ChatProfile> {
     const firstName = patch.firstName?.trim();
     const lastName = patch.lastName?.trim();
@@ -998,6 +1419,7 @@ export const chatRepo = {
       firstName != null || lastName != null
         ? `${firstName ?? ''} ${lastName ?? ''}`.trim()
         : undefined;
+    invalidateMyCommunitiesCache();
 
     if (!(await useLive()) || !supabase) {
       const me = await demoChat.getMe();
@@ -1025,6 +1447,20 @@ export const chatRepo = {
             ? patch.hostCountry
             : me.hostCountry ?? null,
       });
+      if (
+        patch.studyAbroadProgram != null &&
+        patch.studyAbroadProgram.trim() &&
+        patch.studyAbroadProgram.trim() !== (me.studyAbroadProgram || '').trim()
+      ) {
+        try {
+          const { logStudyAbroadProgramSelected } = await import(
+            '../analytics/conversionEvents'
+          );
+          logStudyAbroadProgramSelected(patch.studyAbroadProgram);
+        } catch {
+          // analytics must never block profile updates
+        }
+      }
       return demoChat.getMe();
     }
 
@@ -1048,11 +1484,15 @@ export const chatRepo = {
       patch.studyAbroadProgram ?? me.studyAbroadProgram ?? '';
     if (
       patch.hostCity !== undefined ||
-      patch.studyAbroadProgram !== undefined
+      patch.studyAbroadProgram !== undefined ||
+      patch.hostLatitude !== undefined ||
+      patch.hostLongitude !== undefined
     ) {
       const coords = coordsForHostPersistence({
         hostCity: nextHostCity,
         studyAbroadProgram: nextAbroadProg,
+        hostLatitude: patch.hostLatitude,
+        hostLongitude: patch.hostLongitude,
       });
       if (coords) {
         row.host_latitude = coords.latitude;
@@ -1085,6 +1525,14 @@ export const chatRepo = {
     // Covers gaps until SQL explorer_lookup_point includes all schools.
     try {
       const trips = await this.listExplorerTripsForUser(me.id);
+      const nextHostLat =
+        patch.hostLatitude !== undefined
+          ? patch.hostLatitude
+          : me.hostLatitude;
+      const nextHostLng =
+        patch.hostLongitude !== undefined
+          ? patch.hostLongitude
+          : me.hostLongitude;
       const clientMiles = computeExplorerScoreMiles({
         homeUniversity: nextHome,
         studyAbroadProgram: nextAbroad,
@@ -1092,6 +1540,8 @@ export const chatRepo = {
           patch.hostCity !== undefined ? patch.hostCity : me.hostCity,
         hostCountry:
           patch.hostCountry !== undefined ? patch.hostCountry : me.hostCountry,
+        hostLatitude: nextHostLat,
+        hostLongitude: nextHostLng,
         trips,
       });
       await supabase
@@ -1147,6 +1597,21 @@ export const chatRepo = {
       demoChat.notify();
     }
 
+    if (
+      patch.studyAbroadProgram != null &&
+      patch.studyAbroadProgram.trim() &&
+      patch.studyAbroadProgram.trim() !== (me.studyAbroadProgram || '').trim()
+    ) {
+      try {
+        const { logStudyAbroadProgramSelected } = await import(
+          '../analytics/conversionEvents'
+        );
+        logStudyAbroadProgramSelected(patch.studyAbroadProgram);
+      } catch {
+        // analytics must never block profile updates
+      }
+    }
+
     return this.getMe();
   },
 
@@ -1188,30 +1653,24 @@ export const chatRepo = {
       return demoChat.getMe();
     }
     const me = await this.getMe();
-    const rawExt = localUri.split('.').pop()?.split('?')[0]?.toLowerCase() || 'jpg';
-    const ext =
-      rawExt === 'heic' || rawExt === 'heif'
-        ? 'jpg'
-        : rawExt.length > 5
-          ? 'jpg'
-          : rawExt;
+    const optimized = await optimizeLocalImageForUpload(localUri, {
+      preset: 'avatar',
+    });
+    const ext = extensionForUpload(optimized.uri, optimized.jpeg);
     const path = `${me.id}/avatar.${ext}`;
     let avatarUrl: string | null = null;
 
     const tryUpload = async (): Promise<string | null> => {
-      const res = await fetch(localUri);
+      const res = await fetch(optimized.uri);
       const blob = await res.blob();
-      const contentType =
-        blob.type && blob.type.startsWith('image/')
-          ? blob.type
-          : ext === 'png'
-            ? 'image/png'
-            : ext === 'webp'
-              ? 'image/webp'
-              : 'image/jpeg';
+      const contentType = contentTypeForUpload(optimized.uri, optimized.jpeg);
       const { error: upErr } = await supabase!.storage
         .from('avatars')
-        .upload(path, blob, { upsert: true, contentType });
+        .upload(path, blob, {
+          upsert: true,
+          contentType,
+          cacheControl: '31536000',
+        });
       if (upErr) throw upErr;
       const { data: pub } = supabase!.storage.from('avatars').getPublicUrl(path);
       return `${pub.publicUrl}?t=${Date.now()}`;
@@ -1287,7 +1746,9 @@ export const chatRepo = {
   },
 
   async getTripsForMe() {
-    if (!(await useLive())) return demoChat.getTripsForMe();
+    if (!(await useLive())) {
+      return emptyWhenLiveApp(await demoChat.getTripsForMe(), []);
+    }
     const me = await this.getMe();
     const live = await fetchTripsFeedBatched(me.id, true);
     if (!allowDemoSeedMerge()) return live;
@@ -1302,7 +1763,9 @@ export const chatRepo = {
 
   /** Trips feed — upcoming trips are members + friends only (server + client). */
   async listTripsFeed(): Promise<ChatTrip[]> {
-    if (!(await useLive())) return demoChat.listTripsFeed();
+    if (!(await useLive())) {
+      return emptyWhenLiveApp(await demoChat.listTripsFeed(), []);
+    }
     const me = await this.getMe();
     let out = await fetchTripsFeedBatched(me.id, false);
     if (allowDemoSeedMerge()) {
@@ -1324,8 +1787,7 @@ export const chatRepo = {
 
   async getMutualFriendIds(): Promise<string[]> {
     if (!(await useLive())) {
-      const ids = await demoChat.getFriendIds();
-      return ids;
+      return emptyWhenLiveApp(await demoChat.getFriendIds(), []);
     }
     try {
       const { data, error } = await supabase!.rpc('list_mutual_friend_ids');
@@ -1360,12 +1822,15 @@ export const chatRepo = {
     }
     const { data, error } = await supabase.rpc('passport_sync_my_trip_cities');
     if (error) throw error;
-    notifyChatListeners();
+    // Silent — must NOT notifyChatListeners. That reloads Profile + Home feed
+    // mid-passport edit and wiped posts / made cities vanish.
     return typeof data === 'number' ? data : 0;
   },
 
   async getFriendIds(): Promise<string[]> {
-    if (!(await useLive())) return demoChat.getFriendIds();
+    if (!(await useLive())) {
+      return emptyWhenLiveApp(await demoChat.getFriendIds(), []);
+    }
     const me = await this.getMe();
     const { data } = await supabase!
       .from('friendships')
@@ -1380,26 +1845,46 @@ export const chatRepo = {
   /** Friends that `userId` has added (Instagram-style following). */
   async listFriendsForUser(userId: string): Promise<ChatProfile[]> {
     if (!(await useLive()) || !isUuid(userId)) {
-      return demoChat.listFriendsForUser(userId);
+      return emptyWhenLiveApp(await demoChat.listFriendsForUser(userId), []);
     }
+    // Prefer SECURITY DEFINER RPC so anyone can open another user's friends list
+    // (direct `friendships` selects are RLS-scoped to the signed-in user).
     try {
       const { data, error } = await supabase!.rpc('list_user_friends', {
         p_user_id: userId,
       });
       if (!error && Array.isArray(data)) {
-        const live = data.map((row: any) =>
-          mapProfile({
-            id: row.user_id,
-            first_name: row.first_name,
-            last_name: row.last_name,
-            full_name: row.full_name,
-            avatar_url: row.avatar_url,
-            home_university: row.home_university,
-            study_abroad_program: row.study_abroad_program,
-            host_city: row.host_city,
-            host_country: row.host_country,
+        // RPC already returns profile fields (+ coords after migration 112).
+        // Skip the extra listProfilesByIds round-trip on cold open.
+        const live = data
+          .map((row: any) =>
+            mapProfile({
+              id: row.user_id,
+              first_name: row.first_name,
+              last_name: row.last_name,
+              full_name: row.full_name,
+              avatar_url: row.avatar_url,
+              home_university: row.home_university,
+              study_abroad_program: row.study_abroad_program,
+              host_city: row.host_city,
+              host_country: row.host_country,
+              host_latitude: row.host_latitude,
+              host_longitude: row.host_longitude,
+              location_privacy: row.location_privacy,
+              semester: row.semester,
+            }),
+          )
+          .filter((p) => isUuid(p.id));
+        live.sort((a, b) =>
+          (a.fullName || '').localeCompare(b.fullName || '', undefined, {
+            sensitivity: 'base',
           }),
         );
+        if (cachedAuthUserId && userId === cachedAuthUserId) {
+          void import('../startupCache')
+            .then((m) => m.saveCachedFriends(userId, live))
+            .catch(() => {});
+        }
         if (!allowDemoSeedMerge()) return live;
         const demo = await demoChat.listFriendsForUser(userId);
         const seen = new Set(live.map((p) => p.id));
@@ -1408,19 +1893,32 @@ export const chatRepo = {
     } catch {
       // fall through
     }
-    // Fallback: direct query if RPC missing
-    const { data } = await supabase!
-      .from('friendships')
-      .select('friend_id')
-      .eq('user_id', userId);
-    const ids = (data ?? []).map((r: any) => r.friend_id as string);
-    const profiles = await Promise.all(ids.map((id) => this.getProfile(id)));
-    return profiles.filter(Boolean) as ChatProfile[];
+    try {
+      const { data: rows } = await supabase!
+        .from('friendships')
+        .select('friend_id')
+        .eq('user_id', userId);
+      const ids = (rows ?? [])
+        .map((r: any) => r.friend_id as string)
+        .filter((id) => isUuid(id));
+      if (ids.length) {
+        const live = await this.listProfilesByIds(ids);
+        live.sort((a, b) =>
+          (a.fullName || '').localeCompare(b.fullName || '', undefined, {
+            sensitivity: 'base',
+          }),
+        );
+        return live;
+      }
+    } catch {
+      // ignore
+    }
+    return emptyWhenLiveApp(await demoChat.listFriendsForUser(userId), []);
   },
 
   async countFriendsForUser(userId: string): Promise<number> {
     if (!(await useLive()) || !isUuid(userId)) {
-      return demoChat.countFriendsForUser(userId);
+      return emptyWhenLiveApp(await demoChat.countFriendsForUser(userId), 0);
     }
     try {
       const { data, error } = await supabase!.rpc('count_user_friends', {
@@ -1568,18 +2066,18 @@ export const chatRepo = {
 
   async getNotifications() {
     if (!(await useLive())) {
-      return demoChat.getNotifications();
+      return emptyWhenLiveApp(await demoChat.getNotifications(), []);
     }
     const me = await this.getMe();
     // Do NOT seed invite notifications here — that blasted existing users.
     // New accounts get invite_friends via profiles AFTER INSERT trigger only.
-    // Instagram-style: return full history (cap 500 for payload size).
+    // Cap history for faster cold start (inbox still has plenty of pages).
     const { data, error } = await supabase!
       .from('notifications')
       .select('*')
       .eq('user_id', me.id)
       .order('created_at', { ascending: false })
-      .limit(500);
+      .limit(120);
     if (error) {
       console.warn('[notifications] load failed', error.message);
       return [];
@@ -1603,7 +2101,9 @@ export const chatRepo = {
   },
 
   async getUnreadNotificationCount(): Promise<number> {
-    if (!(await useLive())) return demoChat.getUnreadNotificationCount();
+    if (!(await useLive())) {
+      return emptyWhenLiveApp(await demoChat.getUnreadNotificationCount(), 0);
+    }
     try {
       const { data, error } = await supabase!.rpc('unread_notification_count');
       if (!error && typeof data === 'number') return data;
@@ -1628,92 +2128,139 @@ export const chatRepo = {
     }
   },
 
-  async listHomeFeed(limit = 30, offset = 0): Promise<FeedPost[]> {
-    if (!(await useLive())) return demoChat.listHomeFeed(limit, offset);
+  /**
+   * Mark a notification opened from a push / deep link and attribute campaign metrics.
+   * Safe no-op when id is missing — server falls back to latest Core Four row.
+   */
+  async recordNotificationOpen(
+    notificationId?: string | null,
+    meta: Record<string, unknown> = {},
+  ): Promise<void> {
+    if (!(await useLive())) return;
     try {
-      const blocked = new Set(await this.listBlockedEitherIds());
-      const { data, error } = await supabase!.rpc('list_home_feed', {
-        p_limit: limit,
-        p_offset: offset,
+      const id =
+        typeof notificationId === 'string' && isUuid(notificationId)
+          ? notificationId
+          : null;
+      const { error } = await supabase!.rpc('record_notification_open', {
+        p_notification_id: id,
+        p_meta: meta,
       });
-      if (error) throw error;
-      const live: FeedPost[] = (Array.isArray(data) ? data : [])
-        .map(mapFeedPostRow)
-        .filter((p) => !blocked.has(p.authorId));
+      if (error) console.warn('record_notification_open', error.message);
+    } catch (e: any) {
+      console.warn('record_notification_open', e?.message);
+    }
+  },
 
+  async listHomeFeed(limit = 30, offset = 0): Promise<FeedPost[]> {
+    if (!(await useLive())) {
+      return emptyWhenLiveApp(await demoChat.listHomeFeed(limit, offset), []);
+    }
+    const { sortHomeFeedChronological } = await import(
+      '../feed/homeFeedRank'
+    );
+    const normalizeRpc = (data: unknown): FeedPost[] => {
+      const rows = Array.isArray(data)
+        ? data
+        : typeof data === 'string'
+          ? (() => {
+              try {
+                const parsed = JSON.parse(data);
+                return Array.isArray(parsed) ? parsed : [];
+              } catch {
+                return [];
+              }
+            })()
+          : [];
+      return rows.map(mapFeedPostRow).filter((p) => Boolean(p?.id));
+    };
+
+    /** Direct table fallback if RPC is broken / missing schema. */
+    const fallbackFeed = async (blocked: Set<string>): Promise<FeedPost[]> => {
       const me = await this.getMe();
       const friendIds = new Set(await this.getFriendIds());
-      const { scoreHomeFeedPost, sortHomeFeedPosts } = await import(
-        '../feed/homeFeedRank'
+      const { data, error } = await supabase!
+        .from('posts')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(Math.max(limit * 3, 60));
+      if (error || !data) return [];
+      const visible = data.filter((row: any) => {
+        const authorId = row.author_id as string;
+        if (!authorId || blocked.has(authorId)) return false;
+        if (authorId === me.id) return true;
+        const audience = (row.audience as string) || 'all';
+        if (audience === 'all') return true;
+        if (audience === 'friends') return friendIds.has(authorId);
+        return false;
+      });
+      const mapped = await Promise.all(
+        visible.slice(0, limit).map(async (row: any) => {
+          try {
+            const full = await this.getPost(row.id);
+            if (full) return full;
+          } catch {
+            // fall through to thin map
+          }
+          return mapFeedPostRow({
+            ...row,
+            photo_urls: [],
+            stamp_count: 0,
+            i_stamped: false,
+            stamper_preview_ids: [],
+            comment_count: 0,
+          });
+        }),
       );
+      return sortHomeFeedChronological(
+        mapped.filter((p): p is FeedPost => Boolean(p?.id)),
+      );
+    };
 
-      const rankLive = async (posts: FeedPost[]) => {
-        const authors = await Promise.all(
-          [...new Set(posts.map((p) => p.authorId))].map((id) =>
-            this.getProfile(id),
-          ),
+    try {
+      const [blockedIds, feedRes] = await Promise.all([
+        this.listBlockedEitherIds().catch(() => [] as string[]),
+        supabase!.rpc('list_home_feed', {
+          p_limit: limit,
+          p_offset: offset,
+        }),
+      ]);
+      const blocked = new Set(blockedIds);
+      const { data, error } = feedRes;
+      let ranked: FeedPost[] = [];
+      if (!error) {
+        ranked = sortHomeFeedChronological(
+          normalizeRpc(data).filter((p) => !blocked.has(p.authorId)),
         );
-        const byId = new Map(
-          authors.filter(Boolean).map((p) => [p!.id, p!]),
-        );
-        const ctx = { meId: me.id, me, friendIds };
-        return sortHomeFeedPosts(posts, (p) =>
-          scoreHomeFeedPost(p, byId.get(p.authorId), ctx),
-        );
-      };
+      }
+      if (!ranked.length) {
+        ranked = await fallbackFeed(blocked);
+      }
 
-      let ranked: FeedPost[];
-      if (!allowDemoSeedMerge()) {
-        ranked = await rankLive(live);
-      } else {
-        // Hybrid: keep RPC relevance order for live posts; only top-up with demo
-        // after re-ranking the combined set with the same formula.
+      if (allowDemoSeedMerge()) {
         const demo = (await demoChat.listHomeFeed(limit, offset)).filter(
           (p) => !blocked.has(p.authorId),
         );
-        if (!live.length) {
+        if (!ranked.length) {
           ranked = demo;
         } else {
-          const seen = new Set(live.map((p) => p.id));
-          const merged = [...live, ...demo.filter((p) => !seen.has(p.id))];
-          try {
-            ranked = await rankLive(merged);
-          } catch {
-            ranked = merged.sort(
-              (a, b) =>
-                new Date(b.createdAt).getTime() -
-                new Date(a.createdAt).getTime(),
-            );
-          }
-        }
-      }
-
-      // First page only: optionally interleave Abroadster onboarding posts.
-      if (offset === 0) {
-        try {
-          const {
-            applyCuratedOnboardingFeed,
-            getHomeFeedVisitCount,
-            isCuratedHomeFeedVisit,
-          } = await import('../feed/homeFeedOnboarding');
-          const {
-            ABROADSTER_CURATED_POST_IDS,
-          } = await import('../social/abroadsterOfficial');
-          const visits = await getHomeFeedVisitCount(me.id);
-          if (isCuratedHomeFeedVisit(visits)) {
-            const ids = Object.values(ABROADSTER_CURATED_POST_IDS);
-            const official = (
-              await Promise.all(ids.map((id) => this.getPost(id)))
-            ).filter(Boolean) as FeedPost[];
-            ranked = applyCuratedOnboardingFeed(ranked, official);
-          }
-        } catch {
-          // curation is best-effort
+          const seen = new Set(ranked.map((p) => p.id));
+          ranked = sortHomeFeedChronological([
+            ...ranked,
+            ...demo.filter((p) => !seen.has(p.id)),
+          ]);
         }
       }
 
       return ranked.slice(0, limit);
     } catch {
+      try {
+        const blocked = new Set(await this.listBlockedEitherIds());
+        const fallback = await fallbackFeed(blocked);
+        if (fallback.length) return fallback.slice(0, limit);
+      } catch {
+        // ignore
+      }
       if (!allowDemoSeedMerge()) return [];
       return demoChat.listHomeFeed(limit, offset);
     }
@@ -1767,10 +2314,17 @@ export const chatRepo = {
     const me = await this.getMe();
     const uploaded = await mapPool(input.photos, 3, async (photo, i) => {
       let imageUrl: string;
+      let thumbUrl: string | null = null;
       if (typeof photo.uri === 'string' && /^https?:\/\//i.test(photo.uri)) {
         imageUrl = photo.uri;
+        // Existing remote (edit) — if it's already a `_t`, keep as thumb.
+        if (/_t\.[a-z0-9]+($|\?)/i.test(imageUrl)) {
+          thumbUrl = imageUrl;
+        }
       } else if (typeof photo.uri === 'string') {
-        imageUrl = await uploadPostPhoto(me.id, photo.uri, i);
+        const up = await uploadPostPhoto(me.id, photo.uri, i);
+        imageUrl = up.imageUrl;
+        thumbUrl = up.thumbUrl;
       } else {
         throw new Error(
           'Could not upload that photo. Please pick an image from your library and try again.',
@@ -1779,6 +2333,7 @@ export const chatRepo = {
       const crop = photo.crop ?? DEFAULT_CROP;
       return {
         image_url: imageUrl,
+        thumb_url: thumbUrl,
         sort_order: i,
         crop_json: {
           scale: crop.scale,
@@ -1856,16 +2411,23 @@ export const chatRepo = {
     const me = await this.getMe();
     const uploaded = await mapPool(input.photos, 3, async (photo, i) => {
       let imageUrl: string;
+      let thumbUrl: string | null = null;
       if (typeof photo.uri === 'string' && /^https?:\/\//i.test(photo.uri)) {
         imageUrl = photo.uri;
+        if (/_t\.[a-z0-9]+($|\?)/i.test(imageUrl)) {
+          thumbUrl = imageUrl;
+        }
       } else if (typeof photo.uri === 'string') {
-        imageUrl = await uploadPostPhoto(me.id, photo.uri, i);
+        const up = await uploadPostPhoto(me.id, photo.uri, i);
+        imageUrl = up.imageUrl;
+        thumbUrl = up.thumbUrl;
       } else {
         throw new Error('Could not upload that photo.');
       }
       const crop = photo.crop ?? DEFAULT_CROP;
       return {
         image_url: imageUrl,
+        thumb_url: thumbUrl,
         sort_order: i,
         crop_json: {
           scale: crop.scale,
@@ -1907,15 +2469,66 @@ export const chatRepo = {
     return full;
   },
 
+  /**
+   * Guest Home FOMO preview — Abroadster official posts without a signed-in session.
+   */
+  async listGuestOfficialPosts(): Promise<FeedPost[]> {
+    const { ABROADSTER_OFFICIAL_ID } = await import(
+      '../social/abroadsterOfficial'
+    );
+    if (!hasSupabase || !supabase) {
+      return demoChat.listAuthorPosts(ABROADSTER_OFFICIAL_ID);
+    }
+    try {
+      const { data: rows, error } = await supabase
+        .from('posts')
+        .select(
+          `
+          id,
+          author_id,
+          caption,
+          location_label,
+          latitude,
+          longitude,
+          created_at,
+          display_mode,
+          collage_layout_id,
+          audience,
+          tagged_trip_id,
+          post_photos ( image_url, crop_json, sort_order ),
+          post_stamps ( user_id, created_at ),
+          post_tags ( user_id )
+        `,
+        )
+        .eq('author_id', ABROADSTER_OFFICIAL_ID)
+        .order('created_at', { ascending: false })
+        .limit(12);
+      if (error) throw error;
+      const mapped = (rows ?? []).map((row) =>
+        mapEmbeddedAuthorPost(row, ''),
+      );
+      if (mapped.length) return mapped;
+    } catch {
+      // fall through
+    }
+    try {
+      return await demoChat.listAuthorPosts(ABROADSTER_OFFICIAL_ID);
+    } catch {
+      return [];
+    }
+  },
+
   async listAuthorPosts(authorId: string): Promise<FeedPost[]> {
-    if (await this.isBlockedEither(authorId)) return [];
     if (!(await useLive()) || !isUuid(authorId)) {
       return demoChat.listAuthorPosts(authorId);
     }
     try {
-      // Don't block the nested posts query on getMe / ensureMyProfile.
-      const mePromise = this.getMe().catch(() => ({ id: cachedAuthUserId || '' }));
-      const { data: rows, error } = await supabase!
+      // Parallel: block check + posts query (don't wait on block before fetch).
+      const mePromise = this.getMe().catch(() => ({
+        id: cachedAuthUserId || '',
+      }));
+      const blockedPromise = this.isBlockedEither(authorId).catch(() => false);
+      const postsPromise = supabase!
         .from('posts')
         .select(
           `
@@ -1937,9 +2550,15 @@ export const chatRepo = {
         )
         .eq('author_id', authorId)
         .order('created_at', { ascending: false })
-        .limit(60);
+        .limit(36);
+      const [blocked, me, postsRes] = await Promise.all([
+        blockedPromise,
+        mePromise,
+        postsPromise,
+      ]);
+      if (blocked) return [];
+      const { data: rows, error } = postsRes;
       if (error) throw error;
-      const me = await mePromise;
       const mapped = (rows ?? []).map((row) =>
         mapEmbeddedAuthorPost(row, me.id || ''),
       );
@@ -2060,7 +2679,9 @@ export const chatRepo = {
   },
 
   async listFeedAlbums(limit = 12): Promise<FeedAlbumCard[]> {
-    if (!(await useLive())) return demoChat.listFeedAlbums(limit);
+    if (!(await useLive())) {
+      return emptyWhenLiveApp(await demoChat.listFeedAlbums(limit), []);
+    }
     try {
       const { data, error } = await supabase!.rpc('list_feed_albums', {
         p_limit: limit,
@@ -2248,8 +2869,8 @@ export const chatRepo = {
     const me = await this.getMe();
     const total = localUris.length;
     const uploadedUrls: string[] = [];
-    // Low concurrency + chunked RPC: avoids OOM / crash on ~100 photo batches.
-    const CONCURRENCY = 2;
+    // Small batches get more parallelism; big batches stay conservative for memory.
+    const CONCURRENCY = total <= 4 ? 4 : total <= 20 ? 3 : 2;
     const RPC_CHUNK = 12;
     let done = 0;
 
@@ -2337,6 +2958,116 @@ export const chatRepo = {
     });
   },
 
+  /**
+   * AirMail about someone's About You — DM with Instagram-style preview card
+   * for the whole post, a specific photo, or a trip city.
+   */
+  async sendAboutYouAirmail(input: {
+    target: ChatTarget;
+    aboutYouPostId: string;
+    authorId: string;
+    authorName: string;
+    authorAvatar?: string | null;
+    locationLabel?: string;
+    message: string;
+    targetType: 'post' | 'slide' | 'city';
+    targetKey?: string;
+    slideIndex?: number;
+    slideCount?: number;
+    cityName?: string;
+    imageUri?: string | null;
+  }): Promise<ChatMessage> {
+    const body = input.message.trim();
+    if (!body) throw new Error('Message cannot be empty');
+    if (input.target.type !== 'dm' || !input.target.threadId) {
+      throw new Error('Missing DM thread');
+    }
+
+    // Prefer a concrete https URL — avoid hanging asset resolution.
+    let imageUrl: string | undefined;
+    if (typeof input.imageUri === 'string' && input.imageUri.trim()) {
+      const raw = input.imageUri.trim();
+      if (/^https?:\/\//i.test(raw) || raw.startsWith('data:')) {
+        imageUrl = raw;
+      } else {
+        try {
+          const { ensureImageUri } = await import('../images');
+          const resolved = await ensureImageUri(raw as any);
+          if (resolved?.trim()) imageUrl = resolved.trim();
+        } catch {
+          imageUrl = raw;
+        }
+      }
+    }
+
+    const slideNum =
+      typeof input.slideIndex === 'number' ? input.slideIndex + 1 : null;
+    const slideTotal =
+      typeof input.slideCount === 'number' && input.slideCount > 0
+        ? input.slideCount
+        : null;
+
+    // Human labels so DMs clearly show city vs specific photo vs whole post.
+    const previewLabel =
+      input.targetType === 'city' && input.cityName
+        ? input.cityName
+        : input.targetType === 'slide' && slideNum != null
+          ? slideTotal && slideTotal > 1
+            ? `Photo ${slideNum} of ${slideTotal}`
+            : `Photo ${slideNum}`
+          : input.locationLabel || 'About You';
+
+    const contextLabel =
+      input.targetType === 'city' && input.cityName
+        ? `Replying to ${input.cityName}`
+        : input.targetType === 'slide'
+          ? slideNum != null
+            ? slideTotal && slideTotal > 1
+              ? `Replying to photo ${slideNum} of ${slideTotal}`
+              : `Replying to photo ${slideNum}`
+            : 'Replying to a photo'
+          : 'Replying to About You';
+
+    const metadata = {
+      source: 'about_you',
+      aboutYouPostId: input.aboutYouPostId,
+      authorId: input.authorId,
+      authorName: input.authorName,
+      authorAvatar: input.authorAvatar ?? null,
+      targetType: input.targetType,
+      targetKey: input.targetKey ?? '',
+      slideIndex:
+        typeof input.slideIndex === 'number' ? input.slideIndex : null,
+      slideCount:
+        typeof input.slideCount === 'number' ? input.slideCount : null,
+      cityName: input.cityName ?? null,
+      previewLabel,
+      contextLabel,
+      locationLabel: input.locationLabel ?? null,
+    };
+
+    if (
+      input.target.type !== 'dm' ||
+      !isUuid(input.target.threadId)
+    ) {
+      throw new Error('Could not open a live conversation. Try again.');
+    }
+
+    // Use proven `text` kind + metadata so delivery matches normal DMs.
+    // MessageBubble renders the About You card when metadata.source === 'about_you'.
+    const sent = await this.sendMessage({
+      target: input.target,
+      kind: 'text',
+      body,
+      imageUrl,
+      metadata,
+    });
+    if (!sent?.id) {
+      throw new Error('Message was not delivered. Try again.');
+    }
+    return sent;
+  },
+
   async isFriend(userId: string) {
     // Demo ids (user-jack, …) are not Postgres UUIDs — never query friendships with them.
     if (!(await useLive()) || !isUuid(userId)) return demoChat.isFriend(userId);
@@ -2418,9 +3149,20 @@ export const chatRepo = {
   },
 
   async addFriend(userId: string) {
+    const { isAbroadsterOfficial } = await import('../social/abroadsterOfficial');
     if (!(await useLive()) || !isUuid(userId)) {
       await demoChat.addFriend(userId);
       notifyChatListeners();
+      if (!isAbroadsterOfficial(userId)) {
+        try {
+          const { logFriendConnected } = await import(
+            '../analytics/conversionEvents'
+          );
+          logFriendConnected();
+        } catch {
+          // analytics must never block friends
+        }
+      }
       return;
     }
     const { error } = await supabase!.rpc('add_friend', { p_friend_id: userId });
@@ -2431,6 +3173,16 @@ export const chatRepo = {
       // demo mirror best-effort
     }
     notifyChatListeners();
+    if (!isAbroadsterOfficial(userId)) {
+      try {
+        const { logFriendConnected } = await import(
+          '../analytics/conversionEvents'
+        );
+        logFriendConnected();
+      } catch {
+        // analytics must never block friends
+      }
+    }
   },
 
   async removeFriend(userId: string) {
@@ -2540,10 +3292,19 @@ export const chatRepo = {
     if (!(await useLive())) {
       return demoChat.listBlockedUsers().then((rows) => rows.map((p) => p.id));
     }
+    const now = Date.now();
+    if (
+      blockedEitherCache &&
+      now - blockedEitherCache.at < BLOCKED_EITHER_CACHE_MS
+    ) {
+      return blockedEitherCache.ids;
+    }
     try {
       const { data, error } = await supabase!.rpc('list_blocked_either_ids');
       if (!error && Array.isArray(data)) {
-        return data.filter((id): id is string => typeof id === 'string');
+        const ids = data.filter((id): id is string => typeof id === 'string');
+        blockedEitherCache = { ids, at: now };
+        return ids;
       }
     } catch {
       // fall through
@@ -2553,10 +3314,13 @@ export const chatRepo = {
       .from('user_blocks')
       .select('blocked_id')
       .eq('blocker_id', me.id);
-    return (data ?? []).map((r: any) => r.blocked_id as string);
+    const ids = (data ?? []).map((r: any) => r.blocked_id as string);
+    blockedEitherCache = { ids, at: now };
+    return ids;
   },
 
   async blockUser(userId: string) {
+    invalidateBlockedEitherCache();
     await demoChat.blockUser(userId);
     if (!(await useLive()) || !isUuid(userId)) return;
     const { error } = await supabase!.rpc('block_user', {
@@ -2582,6 +3346,7 @@ export const chatRepo = {
   },
 
   async unblockUser(userId: string) {
+    invalidateBlockedEitherCache();
     await demoChat.unblockUser(userId);
     if (!(await useLive()) || !isUuid(userId)) return;
     const { error } = await supabase!.rpc('unblock_user', {
@@ -2633,7 +3398,9 @@ export const chatRepo = {
     const q = query.trim();
     if (!q) return [];
 
-    if (!(await useLive())) return demoChat.searchUsers(query);
+    if (!(await useLive())) {
+      return emptyWhenLiveApp(await demoChat.searchUsers(query), []);
+    }
 
     const me = await this.getMe();
     const blockedSet = new Set(await this.listBlockedEitherIds());
@@ -2711,7 +3478,25 @@ export const chatRepo = {
   },
 
   async listDmThreads(): Promise<DmThread[]> {
-    if (!(await useLive())) return demoChat.listDmThreads();
+    if (dmInboxCache && Date.now() - dmInboxCache.at < DM_INBOX_TTL_MS) {
+      return dmInboxCache.threads;
+    }
+    if (dmInboxInflight) return dmInboxInflight;
+    dmInboxInflight = this.fetchDmThreadsFresh()
+      .then((threads) => {
+        dmInboxCache = { at: Date.now(), threads };
+        return threads;
+      })
+      .finally(() => {
+        dmInboxInflight = null;
+      });
+    return dmInboxInflight;
+  },
+
+  async fetchDmThreadsFresh(): Promise<DmThread[]> {
+    if (!(await useLive())) {
+      return emptyWhenLiveApp(await demoChat.listDmThreads(), []);
+    }
 
     const mapInboxRow = (row: any): DmThread | null => {
       const otherUserId = String(row.other_user_id ?? row.otherUserId ?? '');
@@ -2816,7 +3601,7 @@ export const chatRepo = {
 
     const { data: recentMsgs } = await supabase!
       .from('messages')
-      .select('dm_thread_id, body, kind, created_at, sender_id')
+      .select('dm_thread_id, body, kind, created_at, sender_id, metadata')
       .in('dm_thread_id', threadIds)
       .order('created_at', { ascending: false })
       .limit(Math.min(threadIds.length * 8, 400));
@@ -2854,15 +3639,31 @@ export const chatRepo = {
       const meta = (row as any).dm_threads;
       let lastPreview = '';
       if (last) {
-        lastPreview =
-          (last.body as string)?.trim() ||
-          (last.kind === 'image'
-            ? 'Photo'
-            : last.kind === 'post'
-              ? 'Shared a post'
-              : last.kind === 'trip'
-                ? 'Shared a trip'
-                : 'Message');
+        const meta = (last as any).metadata ?? {};
+        const body = ((last.body as string) ?? '').trim();
+        const isAboutYou =
+          last.kind === 'about_you' || meta?.source === 'about_you';
+        if (isAboutYou) {
+          const ctx =
+            typeof meta.contextLabel === 'string' && meta.contextLabel.trim()
+              ? meta.contextLabel.trim()
+              : typeof meta.cityName === 'string' && meta.cityName.trim()
+                ? `Replying to ${meta.cityName.trim()}`
+                : typeof meta.previewLabel === 'string' && meta.previewLabel.trim()
+                  ? `Replying to ${meta.previewLabel.trim()}`
+                  : 'About You reply';
+          lastPreview = body ? `${ctx}: ${body}` : ctx;
+        } else {
+          lastPreview =
+            body ||
+            (last.kind === 'image'
+              ? 'Photo'
+              : last.kind === 'post'
+                ? 'Shared a post'
+                : last.kind === 'trip'
+                  ? 'Shared a trip'
+                  : 'Message');
+        }
       }
       const otherProfile = await this.getProfile(otherUserId);
       liveThreads.push({
@@ -2907,7 +3708,7 @@ export const chatRepo = {
   async markDmThreadRead(threadId: string): Promise<void> {
     if (!(await useLive()) || !isUuid(threadId)) {
       await demoChat.markDmThreadRead(threadId);
-      notifyChatListeners();
+      invalidateDmInboxCache();
       return;
     }
     const me = await this.getMe();
@@ -2924,6 +3725,15 @@ export const chatRepo = {
         // column / policy may be missing
       }
     }
+    // Patch local inbox cache so badge clears without another list_dm_inbox.
+    if (dmInboxCache) {
+      dmInboxCache = {
+        at: Date.now(),
+        threads: dmInboxCache.threads.map((t) =>
+          t.id === threadId ? { ...t, unreadCount: 0 } : t,
+        ),
+      };
+    }
     // Also mark matching notification rows if RPC didn't
     try {
       const notes = await this.getNotifications();
@@ -2939,7 +3749,8 @@ export const chatRepo = {
     } catch {
       // ignore
     }
-    notifyChatListeners();
+    // Do NOT notifyChatListeners here — that re-fired ChannelSidebar +
+    // countDmUnread → dual list_dm_inbox storms (~hundreds of thousands/day).
   },
 
   async countDmUnread(): Promise<number> {
@@ -2965,8 +3776,9 @@ export const chatRepo = {
         updatedAt: new Date().toISOString(),
       };
     }
-    // Seed/local users are not in auth.users — keep those DMs in the demo store
-    if (!(await useLive()) || !isUuid(otherUserId)) {
+    // Seed/local users are not in auth.users — keep those DMs in the demo store.
+    // Real UUID users must use live open_dm (never demo) so AirMail lands in Messages.
+    if (!isUuid(otherUserId)) {
       if (await demoChat.isBlocked(otherUserId)) {
         throw new Error('You blocked this account.');
       }
@@ -2977,6 +3789,9 @@ export const chatRepo = {
         }
       }
       return demoChat.openDm(otherUserId);
+    }
+    if (!(await useLiveStrict())) {
+      throw new Error('Sign in to send messages.');
     }
     if (await this.isBlockedEither(otherUserId)) {
       throw new Error('Messaging isn’t available with this account.');
@@ -3187,13 +4002,159 @@ export const chatRepo = {
     });
   },
 
+  async createTentativeTrip(
+    input: import('../../data/chatTypes').CreateTentativeTripInput,
+  ): Promise<ChatTrip> {
+    const liveInvitees = input.inviteeIds.filter(isUuid);
+    const demoInvitees = input.inviteeIds.filter((id) => !isUuid(id));
+    const dateLabel =
+      input.dateLabel ||
+      shortWeekdayRange(input.dateStart, input.dateEnd, '') ||
+      null;
+
+    if (!(await useLive()) || !supabase) {
+      return demoChat.createTentativeTrip({
+        ...input,
+        dateLabel,
+        inviteeIds: input.inviteeIds,
+      });
+    }
+
+    const { data, error } = await supabase.rpc('create_tentative_trip', {
+      p_destination_city: input.destinationCity,
+      p_destination_country: input.destinationCountry,
+      p_latitude: input.latitude ?? null,
+      p_longitude: input.longitude ?? null,
+      p_date_start: input.dateStart,
+      p_date_end: input.dateEnd,
+      p_date_label: dateLabel,
+      p_description: input.description ?? null,
+      p_max_members: input.maxMembers ?? null,
+      p_invitee_ids: liveInvitees,
+    });
+    if (error) throw error;
+    const tripId = (data as any)?.trip_id as string;
+    let channelId = (data as any)?.channel_id as string | undefined;
+    if (isUuid(tripId)) {
+      const { data: ensured } = await supabase.rpc('ensure_trip_channel', {
+        p_trip_id: tripId,
+      });
+      if (ensured) channelId = ensured as string;
+    }
+    let trip = await this.getTrip(tripId);
+    if (!trip) throw new Error('Draft trip created but not found');
+    if (channelId && !trip.channelId) trip = { ...trip, channelId };
+    if (demoInvitees.length) {
+      await demoChat.attachPendingInvites(
+        tripId,
+        demoInvitees,
+        trip.destinationCity,
+      );
+      trip = {
+        ...trip,
+        pendingInviteeIds: [
+          ...new Set([...(trip.pendingInviteeIds ?? []), ...demoInvitees]),
+        ],
+      };
+    }
+    await demoChat.mirrorLiveTrip(trip);
+    invalidateMyTripChannelsCache();
+    return trip;
+  },
+
+  async updateTentativeTrip(
+    tripId: string,
+    input: import('../../data/chatTypes').CreateTentativeTripInput,
+  ): Promise<ChatTrip> {
+    const liveInvitees = input.inviteeIds.filter(isUuid);
+    const dateLabel =
+      input.dateLabel ||
+      shortWeekdayRange(input.dateStart, input.dateEnd, '') ||
+      null;
+
+    if (!(await useLive()) || !supabase || !isUuid(tripId)) {
+      return demoChat.updateTentativeTrip(tripId, {
+        ...input,
+        dateLabel,
+      });
+    }
+
+    const { error } = await supabase.rpc('update_tentative_trip', {
+      p_trip_id: tripId,
+      p_destination_city: input.destinationCity,
+      p_destination_country: input.destinationCountry,
+      p_latitude: input.latitude ?? null,
+      p_longitude: input.longitude ?? null,
+      p_date_start: input.dateStart,
+      p_date_end: input.dateEnd,
+      p_date_label: dateLabel,
+      p_description: input.description ?? null,
+      p_max_members: input.maxMembers ?? null,
+      p_invitee_ids: liveInvitees,
+    });
+    if (error) throw error;
+    const trip = await this.getTrip(tripId);
+    if (!trip) throw new Error('Draft trip not found');
+    await demoChat.mirrorLiveTrip(trip);
+    return trip;
+  },
+
+  async listMyTentativeTrips(): Promise<ChatTrip[]> {
+    if ((await useLive()) && supabase) {
+      try {
+        const { data, error } = await supabase.rpc('list_my_tentative_trips');
+        if (!error && Array.isArray(data)) {
+          return data.map((row: any) => mapTripFeedRow(row));
+        }
+      } catch {
+        // fall through
+      }
+    }
+    return demoChat.listMyTentativeTrips();
+  },
+
+  async publishTentativeTrip(
+    input: import('../../data/chatTypes').PublishTentativeTripInput,
+  ): Promise<ChatTrip> {
+    const liveInvitees = input.inviteeIds.filter(isUuid);
+    if (!(await useLive()) || !supabase || !isUuid(input.tripId)) {
+      return demoChat.publishTentativeTrip(input);
+    }
+    const { error } = await supabase.rpc('publish_tentative_trip', {
+      p_trip_id: input.tripId,
+      p_open_to_join: input.openToJoin,
+      p_max_members: input.maxMembers ?? null,
+      p_notify_friends: input.notifyFriends,
+      p_invitee_ids: liveInvitees,
+    });
+    if (error) throw error;
+    const trip = await this.getTrip(input.tripId);
+    if (!trip) throw new Error('Published trip not found');
+    await demoChat.mirrorLiveTrip(trip);
+    invalidateMyTripChannelsCache();
+    try {
+      const { logTripCreated } = await import('../analytics/conversionEvents');
+      logTripCreated(trip.destinationCity);
+    } catch {
+      // ignore
+    }
+    return trip;
+  },
+
   async createTrip(input: CreateTripInput): Promise<ChatTrip> {
     // Non-UUID invitees or offline → demo create (hybrid-safe)
     const liveInvitees = input.inviteeIds.filter(isUuid);
     const demoInvitees = input.inviteeIds.filter((id) => !isUuid(id));
 
     if (!(await useLive())) {
-      return demoChat.createTrip(input);
+      const demoTrip = await demoChat.createTrip(input);
+      try {
+        const { logTripCreated } = await import('../analytics/conversionEvents');
+        logTripCreated(demoTrip.destinationCity);
+      } catch {
+        // analytics must never block trip create
+      }
+      return demoTrip;
     }
 
     const dateLabel =
@@ -3250,6 +4211,13 @@ export const chatRepo = {
 
     // Mirror into demo so Messages sidebar always lists this trip chat
     await demoChat.mirrorLiveTrip(trip);
+    invalidateMyTripChannelsCache();
+    try {
+      const { logTripCreated } = await import('../analytics/conversionEvents');
+      logTripCreated(trip.destinationCity);
+    } catch {
+      // analytics must never block trip create
+    }
     return trip;
   },
 
@@ -3316,8 +4284,15 @@ export const chatRepo = {
     let result: PassportData = { unlocks: [], cities: [] };
 
     if ((await useLive()) && isUuid(userId)) {
+      // Ensure host city only for self — other profiles just need the read RPC.
+      const mePromise = this.getMe().catch(() => null);
       try {
-        await supabase!.rpc('passport_ensure_host_city', { p_user_id: userId });
+        const meEarly = await mePromise;
+        if (meEarly?.id === userId) {
+          await supabase!.rpc('passport_ensure_host_city', {
+            p_user_id: userId,
+          });
+        }
       } catch {
         // optional
       }
@@ -3332,7 +4307,7 @@ export const chatRepo = {
         // fall through to client ensure
       }
 
-      const me = await this.getMe();
+      const me = (await mePromise) ?? (await this.getMe());
       const profile =
         userId === me.id ? me : await this.getProfile(userId);
 
@@ -3397,7 +4372,7 @@ export const chatRepo = {
         p_city_ids: cityIds,
       });
       if (error) throw error;
-      demoChat.notify();
+      // Silent — never notifyChatListeners (profile/feed reload storms).
       return;
     }
     await demoChat.reorderPassportCities(cityIds);
@@ -3486,6 +4461,7 @@ export const chatRepo = {
       p_accept: accept,
     });
     if (error) throw error;
+    invalidateMyTripChannelsCache();
     demoChat.notify();
   },
 
@@ -3499,6 +4475,7 @@ export const chatRepo = {
       p_accept: accept,
     });
     if (error) throw error;
+    invalidateMyTripChannelsCache();
     demoChat.notify();
   },
 
@@ -3538,52 +4515,101 @@ export const chatRepo = {
       if (error) throw error;
     }
     await demoChat.removeTripMember(tripId, userId);
+    invalidateMyTripChannelsCache();
     demoChat.notify();
   },
 
   async listMyTripChannels(): Promise<TripChannel[]> {
+    // Share one in-flight load; short TTL stops render/subscribe storms.
+    const now = Date.now();
+    if (
+      listMyTripChannelsCache &&
+      now - listMyTripChannelsCache.at < LIST_MY_TRIP_CHANNELS_TTL_MS
+    ) {
+      return listMyTripChannelsCache.value;
+    }
+    if (listMyTripChannelsInflight) return listMyTripChannelsInflight;
+
+    listMyTripChannelsInflight = (async () => {
+      try {
+        const result = await this._listMyTripChannelsUncached();
+        listMyTripChannelsCache = { at: Date.now(), value: result };
+        return result;
+      } finally {
+        listMyTripChannelsInflight = null;
+      }
+    })();
+    return listMyTripChannelsInflight;
+  },
+
+  async _listMyTripChannelsUncached(): Promise<TripChannel[]> {
     const demo = await demoChat.listMyTripChannels();
     if (!(await useLive())) return demo;
 
     const me = await this.getMe();
-    const { data: memberships } = await supabase!
+    const { data: memberships, error: memErr } = await supabase!
       .from('trip_members')
       .select('trip_id')
       .eq('user_id', me.id);
+    if (memErr) throw memErr;
     const tripIds = (memberships ?? []).map((r: any) => r.trip_id as string);
+    if (!tripIds.length) {
+      return demo.map((d) => ({
+        ...d,
+        name: tripChatTitle(d.destinationCity, d.destinationCountry),
+      }));
+    }
 
-    const live: TripChannel[] = [];
-    for (const tripId of tripIds) {
-      // Always load destination from the trip row (don't rely on nested joins)
-      const { data: tripRow } = await supabase!
+    // Batch trips + channels (no per-trip GET/PATCH storm).
+    const [{ data: tripRows }, { data: channelRows }] = await Promise.all([
+      supabase!
         .from('trips')
-        .select('destination_city, destination_country')
-        .eq('id', tripId)
-        .maybeSingle();
-
-      let city = (tripRow?.destination_city as string | undefined)?.trim() ?? '';
-      let country =
-        (tripRow?.destination_country as string | undefined)?.trim() ?? '';
-
-      // Ensure channel row exists (also renames via SQL when 009 is applied)
-      let channelId: string | null = null;
-      try {
-        const { data: ensured } = await supabase!.rpc('ensure_trip_channel', {
-          p_trip_id: tripId,
-        });
-        if (ensured) channelId = ensured as string;
-      } catch {
-        // RPC may be missing until 009 is applied
-      }
-
-      const { data: channel } = await supabase!
+        .select('id, destination_city, destination_country')
+        .in('id', tripIds),
+      supabase!
         .from('channels')
         .select('id, trip_id, name')
         .eq('slug', 'trip')
-        .eq('trip_id', tripId)
-        .maybeSingle();
+        .in('trip_id', tripIds),
+    ]);
 
-      // Fallback: parse city/country from channel name if trip row blocked
+    const tripById = new Map(
+      (tripRows ?? []).map((t: any) => [t.id as string, t]),
+    );
+    const channelByTrip = new Map(
+      (channelRows ?? []).map((c: any) => [c.trip_id as string, c]),
+    );
+
+    // Ensure missing channels once (RPC also renames) — never PATCH from list.
+    const missing = tripIds.filter((id) => !channelByTrip.has(id));
+    if (missing.length) {
+      await mapPool(missing, 4, async (tripId) => {
+        try {
+          const { data: ensured } = await supabase!.rpc('ensure_trip_channel', {
+            p_trip_id: tripId,
+          });
+          if (ensured) {
+            channelByTrip.set(tripId, {
+              id: ensured,
+              trip_id: tripId,
+              name: null,
+            });
+          }
+        } catch {
+          // RPC may be unavailable in demo / older envs
+        }
+      });
+    }
+
+    const live: TripChannel[] = [];
+    for (const tripId of tripIds) {
+      const tripRow = tripById.get(tripId);
+      const channel = channelByTrip.get(tripId);
+      let city =
+        (tripRow?.destination_city as string | undefined)?.trim() ?? '';
+      let country =
+        (tripRow?.destination_country as string | undefined)?.trim() ?? '';
+
       if (!city && typeof channel?.name === 'string') {
         const raw = channel.name.replace(/\s+trip$/i, '').trim();
         if (raw && !/^trip$/i.test(raw)) {
@@ -3593,27 +4619,13 @@ export const chatRepo = {
         }
       }
 
-      // Last resort: full hydrate (works even when list select is limited)
-      if (!city) {
-        const t = await this.getTrip(tripId);
-        if (t?.destinationCity) {
-          city = t.destinationCity.trim();
-          country = (t.destinationCountry ?? '').trim();
-        }
-      }
-
-      const id = channel?.id ?? channelId;
+      const id = channel?.id as string | undefined;
       if (!id) continue;
-
-      const name = tripChatTitle(city, country);
-      if (city && channel?.name !== name) {
-        await supabase!.from('channels').update({ name }).eq('id', id);
-      }
 
       live.push({
         id,
         tripId,
-        name,
+        name: tripChatTitle(city, country),
         destinationCity: city || 'Trip',
         destinationCountry: country,
       });
@@ -3641,12 +4653,8 @@ export const chatRepo = {
     const ids = (data ?? [])
       .map((r: any) => r.friend_id as string)
       .filter((id) => isUuid(id) && id !== me.id);
-    const out: ChatProfile[] = [];
-    for (const id of ids) {
-      const p = await this.getProfile(id);
-      if (p) out.push(p);
-    }
-    return out;
+    const profiles = await Promise.all(ids.map((id) => this.getProfile(id)));
+    return profiles.filter(Boolean) as ChatProfile[];
   },
 
   async resolveTripInviteToken(token: string): Promise<ChatTrip | null> {
@@ -3673,6 +4681,7 @@ export const chatRepo = {
       { p_token: trimmed },
     );
     if (error) throw error;
+    invalidateMyTripChannelsCache();
     notifyChatListeners();
     return tripId ? this.getTrip(tripId as string) : null;
   },
@@ -3712,14 +4721,12 @@ export const chatRepo = {
   },
 
   async listStudyPrograms() {
-    if (!(await useLive())) {
-      return getLocalStudyPrograms().map(programToPin);
-    }
+    // Never materialize the full bundled catalog as pins — map/search use
+    // indexed local lookups. This RPC is only for remote custom programs.
+    if (!(await useLive()) || !supabase) return [];
     try {
-      const { data, error } = await supabase!.rpc('list_study_programs');
-      if (error || !data?.length) {
-        return getLocalStudyPrograms().map(programToPin);
-      }
+      const { data, error } = await supabase.rpc('list_study_programs');
+      if (error || !data?.length) return [];
       return (data as any[]).map((row) =>
         programToPin({
           slug: row.slug,
@@ -3738,7 +4745,70 @@ export const chatRepo = {
         }),
       );
     } catch {
-      return getLocalStudyPrograms().map(programToPin);
+      return [];
+    }
+  },
+
+  async searchStudyPrograms(q: string, limit = 25) {
+    const needle = q.trim().toLowerCase();
+    const { searchProgramsLocal } = await import('../schools/catalog');
+    const local = searchProgramsLocal(q, limit);
+    if (!(await useLive()) || !supabase || needle.length < 2) return local;
+    try {
+      const { data, error } = await supabase.rpc('search_study_programs', {
+        q: q.trim(),
+        lim: limit,
+      });
+      if (error || !Array.isArray(data)) return local;
+      const remote = data as any[];
+      const bySlug = new Map<string, (typeof local)[number]>();
+      for (const p of local) bySlug.set(p.slug, p);
+      for (const row of remote) {
+        if (!row?.slug || bySlug.has(row.slug)) continue;
+        bySlug.set(row.slug, {
+          slug: row.slug,
+          name: row.name,
+          short_name: row.short_name,
+          provider: row.provider ?? '',
+          city: row.city,
+          country: row.country,
+          latitude: row.latitude,
+          longitude: row.longitude,
+          address: row.address,
+          domains: row.domains ?? [],
+          logo_url: row.logo_url,
+          accent_hex: row.accent_hex ?? '#175864',
+          id: row.id,
+          is_active: true,
+        });
+      }
+      return [...bySlug.values()].slice(0, limit);
+    } catch {
+      return local;
+    }
+  },
+
+  /** Persist a user-created program so future students can pick it. */
+  async upsertCustomStudyProgram(input: {
+    name: string;
+    city: string;
+    country: string;
+    latitude: number;
+    longitude: number;
+  }) {
+    if (!(await useLive()) || !supabase) return null;
+    try {
+      const { data, error } = await supabase.rpc('upsert_custom_study_program', {
+        p_name: input.name.trim(),
+        p_city: input.city.trim(),
+        p_country: input.country.trim(),
+        p_latitude: input.latitude,
+        p_longitude: input.longitude,
+      });
+      if (error) return null;
+      return data;
+    } catch {
+      return null;
     }
   },
 
@@ -3752,6 +4822,10 @@ export const chatRepo = {
       mergeNotifPrefs,
       mergeOnboarding,
     } = await import('../social/userSettings');
+    const {
+      cacheFriendQuizDone,
+      isFriendQuizDoneCached,
+    } = await import('../social/friendQuizDoneCache');
     if (!(await useLive()) || !supabase) {
       return demoChat.getMySettings();
     }
@@ -3759,13 +4833,36 @@ export const chatRepo = {
       const { data, error } = await supabase.rpc('get_my_settings');
       if (error) throw error;
       const row = (data ?? {}) as any;
+      const onboarding = mergeOnboarding(row.onboarding);
+      if (onboarding.friend_quiz_done) {
+        try {
+          const me = await this.getMe();
+          void cacheFriendQuizDone(me.id);
+        } catch {
+          // ignore
+        }
+      }
       return {
         notificationPrefs: mergeNotifPrefs(row.notification_prefs),
-        onboarding: mergeOnboarding(row.onboarding),
+        onboarding,
         updatedAt:
           row.updated_at ?? new Date().toISOString(),
       };
     } catch {
+      // Never treat a fetch failure as "quiz incomplete" — that re-opens
+      // the questionnaire for people who already finished it.
+      try {
+        const me = await this.getMe();
+        if (await isFriendQuizDoneCached(me.id)) {
+          const empty = emptyUserSettings();
+          return {
+            ...empty,
+            onboarding: { ...empty.onboarding, friend_quiz_done: true },
+          };
+        }
+      } catch {
+        // ignore
+      }
       return emptyUserSettings();
     }
   },
@@ -3780,8 +4877,19 @@ export const chatRepo = {
       mergeNotifPrefs,
       mergeOnboarding,
     } = await import('../social/userSettings');
+    const { cacheFriendQuizDone } = await import(
+      '../social/friendQuizDoneCache'
+    );
     // Always mirror demo for hybrid / offline
     const demoNext = await demoChat.updateMySettings(patch);
+    if (patch.onboarding?.friend_quiz_done) {
+      try {
+        const me = await this.getMe();
+        await cacheFriendQuizDone(me.id);
+      } catch {
+        // ignore
+      }
+    }
     if (!(await useLive()) || !supabase) return demoNext;
     try {
       const { data, error } = await supabase.rpc('upsert_my_settings', {
@@ -3803,7 +4911,9 @@ export const chatRepo = {
   },
 
   async listBlockedUsers(): Promise<ChatProfile[]> {
-    if (!(await useLive())) return demoChat.listBlockedUsers();
+    if (!(await useLive())) {
+      return emptyWhenLiveApp(await demoChat.listBlockedUsers(), []);
+    }
     const me = await this.getMe();
     const { data, error } = await supabase!
       .from('user_blocks')
@@ -3813,6 +4923,29 @@ export const chatRepo = {
     const ids = (data ?? []).map((r: any) => r.blocked_id as string);
     const profiles = await Promise.all(ids.map((id) => this.getProfile(id)));
     return profiles.filter(Boolean) as ChatProfile[];
+  },
+
+  /**
+   * People to hide from Suggested accounts: anyone you've added OR who
+   * already added you. Keeps the list from feeling redundant.
+   */
+  async getSuggestionExcludeIds(): Promise<Set<string>> {
+    const ids = new Set<string>(await this.getFriendIds());
+    if (!(await useLive()) || !supabase) return ids;
+    try {
+      const me = await this.getMe();
+      const { data } = await supabase
+        .from('friendships')
+        .select('user_id')
+        .eq('friend_id', me.id);
+      for (const row of data ?? []) {
+        const id = (row as { user_id?: string }).user_id;
+        if (id) ids.add(id);
+      }
+    } catch {
+      // outbound set is still enough
+    }
+    return ids;
   },
 
   async suggestAccounts(limit = 40) {
@@ -3830,18 +4963,33 @@ export const chatRepo = {
         study_abroad_program: row.study_abroad_program,
         host_city: row.host_city,
         host_country: row.host_country,
+        semester: row.semester,
       }),
       score: Number(row.score) || 0,
       homeUniversity: row.home_university || '',
       studyAbroadProgram: row.study_abroad_program || '',
       reason:
-        (typeof row.reason === 'string' && row.reason.trim()) ||
+        (typeof row.reason === 'string' &&
+          row.reason.trim() &&
+          !/school communities/i.test(row.reason)
+          ? row.reason.trim()
+          : null) ||
         (Number(row.shared_friends) > 0
           ? `${row.shared_friends} mutual friend${
               Number(row.shared_friends) === 1 ? '' : 's'
             }`
           : 'Suggested for you'),
     });
+
+    const stripFriends = async <
+      T extends { profile: { id: string } },
+    >(
+      items: T[],
+    ): Promise<T[]> => {
+      const exclude = await this.getSuggestionExcludeIds();
+      if (exclude.size === 0) return items;
+      return items.filter((x) => !exclude.has(x.profile.id));
+    };
 
     if ((await useLive()) && supabase) {
       try {
@@ -3850,58 +4998,17 @@ export const chatRepo = {
         });
         if (!error && Array.isArray(data)) {
           let live: import('../social/suggestAccounts').SuggestedAccount[] =
-            data.map(mapRpcRow);
+            await stripFriends(data.map(mapRpcRow));
 
-          // Pin newest non-friend first (works even before SQL migration 060)
-          try {
-            const me = await this.getMe();
-            const friendIds = new Set(await this.getFriendIds());
-            const blocked = new Set(await this.listBlockedEitherIds());
-            const { data: recent } = await supabase
-              .from('profiles')
-              .select('*')
-              .neq('id', me.id)
-              .order('created_at', { ascending: false })
-              .limit(20);
-            const newestRow = (recent ?? []).find(
-              (r: any) =>
-                r?.id &&
-                !friendIds.has(r.id) &&
-                !blocked.has(r.id),
-            );
-            if (newestRow?.id) {
-              const mapped = mapRpcRow({
-                user_id: newestRow.id,
-                first_name: newestRow.first_name,
-                last_name: newestRow.last_name,
-                full_name: newestRow.full_name,
-                avatar_url: newestRow.avatar_url,
-                home_university: newestRow.home_university,
-                study_abroad_program: newestRow.study_abroad_program,
-                host_city: newestRow.host_city,
-                host_country: newestRow.host_country,
-                score: 100000,
-                shared_friends: 0,
-                reason: 'New on Abroadster',
-              });
-              mapped.reason = 'New on Abroadster';
-              mapped.score = 100000;
-              live = [
-                mapped,
-                ...live.filter((x) => x.profile.id !== mapped.profile.id),
-              ].slice(0, limit);
-            }
-          } catch {
-            // keep RPC order
-          }
+          // RPC already ranks by relevance (program / host / home / mutuals).
+          // Do not force "New on Abroadster" to the top — that buried stronger matches.
 
           if (live.length >= Math.min(8, limit) || !allowDemoSeedMerge()) {
             return live;
           }
           // Dev/hybrid: top up thin live lists with seeded demo people
-          const demo = await demoChat.suggestAccounts(
-            limit,
-            scoreSuggestedAccounts,
+          const demo = await stripFriends(
+            await demoChat.suggestAccounts(limit, scoreSuggestedAccounts),
           );
           const seen = new Set(live.map((x) => x.profile.id));
           for (const d of demo) {
@@ -3916,11 +5023,17 @@ export const chatRepo = {
         // fall through to client scorer
       }
 
-      // RPC missing/failed — score live profiles on the client
+      // RPC missing/failed — score a bounded recent slice (never full table).
       try {
         const me = await this.getMe();
-        const friendIds = await this.getFriendIds();
-        const profiles = await this.listProfiles();
+        const friendIds = await this.getSuggestionExcludeIds();
+        const { data: recent } = await supabase
+          .from('profiles')
+          .select('*')
+          .neq('id', me.id)
+          .order('created_at', { ascending: false })
+          .limit(Math.max(limit * 3, 60));
+        const profiles = (recent ?? []).map(mapProfile);
         const profilesById = new Map(profiles.map((p) => [p.id, p]));
         const liveScored = scoreSuggestedAccounts({
           me,
@@ -3936,7 +5049,257 @@ export const chatRepo = {
         // fall through
       }
     }
-    return demoChat.suggestAccounts(limit, scoreSuggestedAccounts);
+    return stripFriends(
+      await demoChat.suggestAccounts(limit, scoreSuggestedAccounts),
+    );
+  },
+
+  async saveMatchPreferences(input: {
+    semester: string;
+    friendsKnownCount: number;
+    travelBucket: Array<{
+      cityName: string;
+      countryName?: string | null;
+      latitude?: number | null;
+      longitude?: number | null;
+    }>;
+  }) {
+    const semester = input.semester.trim();
+    const known = Math.max(
+      0,
+      Math.min(30, Math.round(Number(input.friendsKnownCount) || 0)),
+    );
+    const bucket = (input.travelBucket || [])
+      .map((c) => ({
+        cityName: (c.cityName || '').trim(),
+        countryName: c.countryName ?? null,
+        latitude: typeof c.latitude === 'number' ? c.latitude : null,
+        longitude: typeof c.longitude === 'number' ? c.longitude : null,
+      }))
+      .filter((c) => c.cityName.length > 0)
+      .slice(0, 5);
+
+    if (!(await useLive()) || !supabase) {
+      return demoChat.saveMatchPreferences({
+        semester,
+        friendsKnownCount: known,
+        travelBucket: bucket,
+      });
+    }
+
+    const payload = bucket.map((c) => ({
+      city_name: c.cityName,
+      country_name: c.countryName,
+      latitude: c.latitude,
+      longitude: c.longitude,
+    }));
+
+    try {
+      const { error } = await supabase.rpc('save_match_preferences', {
+        p_semester: semester,
+        p_friends_known: known,
+        p_travel_bucket: payload,
+      });
+      if (error) throw error;
+    } catch {
+      // RPC missing — write columns directly
+      const me = await this.getMe();
+      const { error } = await supabase
+        .from('profiles')
+        .update({
+          semester,
+          friends_known_count: known,
+          travel_bucket: payload,
+        })
+        .eq('id', me.id);
+      if (error) throw error;
+    }
+
+    clearCachedMe();
+    return this.getMe();
+  },
+
+  async matchFriendCandidates(limit = 60) {
+    const { scoreFriendMatches } = await import('../social/friendMatch');
+    const mapRpcRow = (
+      row: any,
+    ): import('../social/friendMatch').FriendMatchCandidate => ({
+      profile: mapProfile({
+        id: row.user_id,
+        first_name: row.first_name,
+        last_name: row.last_name,
+        full_name: row.full_name,
+        avatar_url: row.avatar_url,
+        home_university: row.home_university,
+        study_abroad_program: row.study_abroad_program,
+        host_city: row.host_city,
+        host_country: row.host_country,
+        semester: row.semester,
+        friends_known_count: row.friends_known_count,
+      }),
+      score: Number(row.score) || 0,
+      homeUniversity: row.home_university || '',
+      studyAbroadProgram: row.study_abroad_program || '',
+      reason:
+        (typeof row.reason === 'string' && row.reason.trim()) ||
+        'Suggested for you',
+    });
+
+    if ((await useLive()) && supabase) {
+      try {
+        const { data, error } = await supabase.rpc('match_friend_candidates', {
+          p_limit: limit,
+        });
+        if (!error && Array.isArray(data)) {
+          const { isSuggestExcluded } = await import(
+            '../social/abroadsterOfficial'
+          );
+          const exclude = await this.getSuggestionExcludeIds();
+          let live = data
+            .map(mapRpcRow)
+            .filter(
+              (c) =>
+                !exclude.has(c.profile.id) &&
+                !isSuggestExcluded(c.profile.id, c.profile.fullName),
+            );
+          // Always fill up to `limit` so notifications "See more" has real pages
+          // (previously stopped topping up at 8, so users only saw ~3 more).
+          if (live.length < limit) {
+            try {
+              const me = await this.getMe();
+              const mySemester = (me.semester || '').trim().toLowerCase();
+              const extra = await this.suggestAccounts(
+                Math.max(limit, 60),
+              );
+              const seen = new Set(live.map((x) => x.profile.id));
+              const pushExtra = (semesterOnly: boolean) => {
+                for (const e of extra) {
+                  if (live.length >= limit) break;
+                  if (seen.has(e.profile.id) || exclude.has(e.profile.id)) {
+                    continue;
+                  }
+                  if (isSuggestExcluded(e.profile.id, e.profile.fullName)) {
+                    continue;
+                  }
+                  if (
+                    semesterOnly &&
+                    mySemester &&
+                    (e.profile.semester || '').trim().toLowerCase() !==
+                      mySemester
+                  ) {
+                    continue;
+                  }
+                  live.push({
+                    profile: e.profile,
+                    score: Math.max(1, Number(e.score) || 1),
+                    homeUniversity: e.homeUniversity,
+                    studyAbroadProgram: e.studyAbroadProgram,
+                    reason: e.reason || 'Suggested for you',
+                  });
+                  seen.add(e.profile.id);
+                }
+              };
+              // Prefer same-semester, then fill with anyone so pages aren't empty.
+              pushExtra(true);
+              if (live.length < limit) pushExtra(false);
+            } catch {
+              // keep RPC rows
+            }
+          }
+          if (live.length >= Math.min(8, limit) || !allowDemoSeedMerge()) {
+            const { diversifyMatchTail } = await import(
+              '../social/friendMatch'
+            );
+            return diversifyMatchTail(live, 6).slice(0, limit);
+          }
+          const demo = await demoChat.matchFriendCandidates(
+            limit,
+            scoreFriendMatches,
+          );
+          const seen = new Set(live.map((x) => x.profile.id));
+          for (const d of demo) {
+            if (seen.has(d.profile.id) || exclude.has(d.profile.id)) continue;
+            live.push(d);
+            seen.add(d.profile.id);
+            if (live.length >= limit) break;
+          }
+          const { diversifyMatchTail } = await import(
+            '../social/friendMatch'
+          );
+          return diversifyMatchTail(live, 6).slice(0, limit);
+        }
+      } catch {
+        // fall through
+      }
+
+      try {
+        const me = await this.getMe();
+        const friendIds = await this.getFriendIds();
+        const blocked = await this.listBlockedEitherIds();
+        const { data: recent } = await supabase
+          .from('profiles')
+          .select('*')
+          .neq('id', me.id)
+          .order('created_at', { ascending: false })
+          .limit(Math.max(limit * 4, 80));
+        const profiles = (recent ?? []).map(mapProfile);
+        const ids = profiles.map((p) => p.id);
+        let myAboutYouTags: string[] = [];
+        let myAboutYouCities: string[] = [];
+        const candidateAboutYouTags = new Map<string, string[]>();
+        const candidateAboutYouCities = new Map<string, string[]>();
+        try {
+          const { data: ayRows } = await supabase
+            .from('about_you_posts')
+            .select('user_id, tags, cities')
+            .in('user_id', [me.id, ...ids].slice(0, 200));
+          for (const row of ayRows ?? []) {
+            const uid = String((row as any).user_id || '');
+            const tags = Array.isArray((row as any).tags)
+              ? (row as any).tags.map(String)
+              : [];
+            const cities = Array.isArray((row as any).cities)
+              ? (row as any).cities
+                  .map((c: any) => String(c?.name || '').trim())
+                  .filter(Boolean)
+              : [];
+            if (uid === me.id) {
+              myAboutYouTags = tags;
+              myAboutYouCities = cities;
+            } else if (uid) {
+              candidateAboutYouTags.set(uid, tags);
+              candidateAboutYouCities.set(uid, cities);
+            }
+          }
+        } catch {
+          // About You optional for client fallback
+        }
+        const { diversifyMatchTail } = await import('../social/friendMatch');
+        return diversifyMatchTail(
+          scoreFriendMatches({
+            me,
+            myBucket: me.travelBucket ?? [],
+            candidates: profiles,
+            friendIds,
+            blockedIds: blocked,
+            myAboutYouTags,
+            myAboutYouCities,
+            candidateAboutYouTags,
+            candidateAboutYouCities,
+            limit,
+          }),
+          6,
+        ).slice(0, limit);
+      } catch {
+        // fall through
+      }
+    }
+
+    const { diversifyMatchTail } = await import('../social/friendMatch');
+    return diversifyMatchTail(
+      await demoChat.matchFriendCandidates(limit, scoreFriendMatches),
+      6,
+    ).slice(0, limit);
   },
 };
 
@@ -4257,23 +5620,88 @@ function mapPostCommentRow(row: any): PostComment {
   };
 }
 
+/** Immutable public media — long CDN TTL (seconds). */
+const STORAGE_CACHE_CONTROL = '31536000';
+
+async function uploadBufferToBucket(
+  bucket: string,
+  path: string,
+  buf: ArrayBuffer,
+  contentType: string,
+): Promise<string> {
+  const { error } = await supabase!.storage
+    .from(bucket)
+    .upload(path, buf, {
+      contentType,
+      upsert: false,
+      cacheControl: STORAGE_CACHE_CONTROL,
+    });
+  if (error) throw error;
+  const { data } = supabase!.storage.from(bucket).getPublicUrl(path);
+  return data.publicUrl;
+}
+
+/** Upload `_t` sibling; returns public thumb URL or null. Never fails the display upload. */
+async function uploadThumbSibling(
+  bucket: string,
+  displayPath: string,
+  thumbUri: string,
+  jpeg: boolean,
+  displayPublicUrl: string,
+): Promise<string | null> {
+  try {
+    const contentType = contentTypeForUpload(thumbUri, jpeg);
+    const thumbPath = thumbStoragePath(displayPath);
+    const res = await fetch(thumbUri);
+    const buf = await res.arrayBuffer();
+    const { error } = await supabase!.storage
+      .from(bucket)
+      .upload(thumbPath, buf, {
+        contentType,
+        upsert: true,
+        cacheControl: STORAGE_CACHE_CONTROL,
+      });
+    if (error) return null;
+    const { data } = supabase!.storage.from(bucket).getPublicUrl(thumbPath);
+    const { markThumbExists } = await import('../images/thumbRegistry');
+    markThumbExists(displayPublicUrl);
+    return data.publicUrl;
+  } catch {
+    return null;
+  }
+}
+
 async function uploadPostPhoto(
   userId: string,
   localUri: string,
   index: number,
-): Promise<string> {
-  const optimized = await optimizeLocalImageForUpload(localUri);
-  const ext = extensionForUpload(optimized.uri, optimized.jpeg);
-  const contentType = contentTypeForUpload(optimized.uri, optimized.jpeg);
+): Promise<{ imageUrl: string; thumbUrl: string | null }> {
+  const pair = await optimizeLocalImagePair(localUri, { preset: 'feed' });
+  const ext = extensionForUpload(pair.display.uri, pair.display.jpeg);
+  const contentType = contentTypeForUpload(
+    pair.display.uri,
+    pair.display.jpeg,
+  );
   const path = `${userId}/${Date.now()}-${index}.${ext}`;
-  const res = await fetch(optimized.uri);
+  const res = await fetch(pair.display.uri);
   const buf = await res.arrayBuffer();
-  const { error } = await supabase!.storage
-    .from('post-photos')
-    .upload(path, buf, { contentType, upsert: false });
-  if (error) throw error;
-  const { data } = supabase!.storage.from('post-photos').getPublicUrl(path);
-  return data.publicUrl;
+  const publicUrl = await uploadBufferToBucket(
+    'post-photos',
+    path,
+    buf,
+    contentType,
+  );
+  let thumbUrl: string | null = null;
+  if (pair.thumb) {
+    thumbUrl = await uploadThumbSibling(
+      'post-photos',
+      path,
+      pair.thumb.uri,
+      pair.thumb.jpeg,
+      publicUrl,
+    );
+  }
+  return { imageUrl: publicUrl, thumbUrl };
 }
 
 async function uploadAlbumPhoto(
@@ -4287,29 +5715,52 @@ async function uploadAlbumPhoto(
   }
   const uri = String(localUri);
   if (uri.startsWith('http://') || uri.startsWith('https://')) return uri;
-  const optimized = await optimizeLocalImageForUpload(uri, { album: true });
-  const ext = extensionForUpload(optimized.uri, optimized.jpeg);
-  const contentType = contentTypeForUpload(optimized.uri, optimized.jpeg);
+  const pair = await optimizeLocalImagePair(uri, { preset: 'album' });
+  const ext = extensionForUpload(pair.display.uri, pair.display.jpeg);
+  const contentType = contentTypeForUpload(
+    pair.display.uri,
+    pair.display.jpeg,
+  );
   const path = `${userId}/${Date.now()}-${index}.${ext}`;
-  const res = await fetch(optimized.uri);
+  const res = await fetch(pair.display.uri);
   const buf = await res.arrayBuffer();
-  // Release optimized temp reference ASAP (helps memory on large batches)
-  const { error } = await supabase!.storage
-    .from('album-photos')
-    .upload(path, buf, { contentType, upsert: false });
-  if (error) {
+  try {
+    const publicUrl = await uploadBufferToBucket(
+      'album-photos',
+      path,
+      buf,
+      contentType,
+    );
+    if (pair.thumb) {
+      await uploadThumbSibling(
+        'album-photos',
+        path,
+        pair.thumb.uri,
+        pair.thumb.jpeg,
+        publicUrl,
+      );
+    }
+    return publicUrl;
+  } catch {
     // Fallback to post-photos bucket if album bucket not migrated yet
-    const retry = await supabase!.storage
-      .from('post-photos')
-      .upload(`album/${path}`, buf, { contentType, upsert: false });
-    if (retry.error) throw retry.error;
-    const { data } = supabase!.storage
-      .from('post-photos')
-      .getPublicUrl(`album/${path}`);
-    return data.publicUrl;
+    const albumPath = `album/${path}`;
+    const publicUrl = await uploadBufferToBucket(
+      'post-photos',
+      albumPath,
+      buf,
+      contentType,
+    );
+    if (pair.thumb) {
+      await uploadThumbSibling(
+        'post-photos',
+        albumPath,
+        pair.thumb.uri,
+        pair.thumb.jpeg,
+        publicUrl,
+      );
+    }
+    return publicUrl;
   }
-  const { data } = supabase!.storage.from('album-photos').getPublicUrl(path);
-  return data.publicUrl;
 }
 
 function mapProfile(row: any): ChatProfile {
@@ -4334,6 +5785,22 @@ function mapProfile(row: any): ChatProfile {
     abroadAccent: row.abroad_accent,
     bio: row.bio ?? null,
     semester: row.semester ?? null,
+    friendsKnownCount:
+      typeof row.friends_known_count === 'number'
+        ? row.friends_known_count
+        : null,
+    travelBucket: Array.isArray(row.travel_bucket)
+      ? row.travel_bucket
+          .map((c: any) => ({
+            cityName: String(c?.city_name ?? c?.cityName ?? '').trim(),
+            countryName: c?.country_name ?? c?.countryName ?? null,
+            latitude:
+              typeof c?.latitude === 'number' ? c.latitude : null,
+            longitude:
+              typeof c?.longitude === 'number' ? c.longitude : null,
+          }))
+          .filter((c: { cityName: string }) => c.cityName.length > 0)
+      : null,
     hostCity: isOfficial ? null : row.host_city ?? null,
     hostCountry: isOfficial ? null : row.host_country ?? null,
     hostLatitude:
@@ -4352,10 +5819,10 @@ function mapProfile(row: any): ChatProfile {
         : null,
     countriesVisited:
       typeof row.countries_visited === 'number' ? row.countries_visited : null,
-    explorerScoreMiles:
-      typeof row.explorer_score_miles === 'number'
-        ? row.explorer_score_miles
-        : null,
+    explorerScoreMiles: (() => {
+      const n = Number(row.explorer_score_miles);
+      return Number.isFinite(n) ? n : null;
+    })(),
     isVerifiedStudent: isOfficial
       ? false
       : Boolean(row.is_verified_student),

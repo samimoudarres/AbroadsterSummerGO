@@ -2,12 +2,16 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Image as RNImage,
   StyleSheet,
+  View,
   type ImageStyle,
   type StyleProp,
 } from 'react-native';
+import { colors } from '../../constants/theme';
+import { isStorageRenderUrl } from '../../lib/images/displayUrl';
 import {
-  isStorageRenderUrl,
-} from '../../lib/images/displayUrl';
+  markThumbExists,
+  markThumbMissing,
+} from '../../lib/images/thumbRegistry';
 
 type SourceInput =
   | number
@@ -15,6 +19,8 @@ type SourceInput =
   | { uri: string }
   | null
   | undefined;
+
+const PLACEHOLDER_BG = colors.brandCream;
 
 function toUri(source: SourceInput): string | null {
   if (source == null || source === '') return null;
@@ -46,6 +52,11 @@ function originalFromRender(uri: string): string | null {
   );
 }
 
+function displayFromThumb(uri: string): string | null {
+  if (!/_t\.[a-z0-9]+($|\?)/i.test(uri)) return null;
+  return uri.replace(/_t(\.[a-z0-9]+)($|\?)/i, '$1$2');
+}
+
 export type CachedImageProps = {
   source: SourceInput;
   fallbackSource?: SourceInput;
@@ -56,49 +67,94 @@ export type CachedImageProps = {
   priority?: 'low' | 'normal' | 'high';
   transition?: number;
   accessibilityIgnoresInvertColors?: boolean;
+  onLoadDimensions?: (width: number, height: number) => void;
 };
 
-/** Web: RN Image (expo-image 57.0.4 web build is incomplete) + transform fallback. */
+/** Web: RN Image + cream shell so empty frames never look black/gray. */
 export function CachedImage({
   source,
   fallbackSource,
   style,
   resizeMode = 'cover',
   accessibilityIgnoresInvertColors,
+  onLoadDimensions,
 }: CachedImageProps) {
   const primaryUri = toUri(source);
   const explicitFallback = toUri(fallbackSource ?? null);
-  const autoFallback =
-    primaryUri && isStorageRenderUrl(primaryUri)
-      ? originalFromRender(primaryUri)
-      : null;
-  const fallbackUri = explicitFallback || autoFallback;
+  const autoFallback = primaryUri
+    ? originalFromRender(primaryUri) || displayFromThumb(primaryUri)
+    : null;
+  const fallbackUri =
+    explicitFallback ||
+    (autoFallback && autoFallback !== primaryUri ? autoFallback : null);
 
   const [useFallback, setUseFallback] = useState(false);
+  const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
     setUseFallback(false);
+    setRetryKey(0);
   }, [primaryUri, fallbackUri]);
+
+  const activeUri = useFallback && fallbackUri ? fallbackUri : primaryUri;
 
   const rnSource = useMemo(() => {
     if (useFallback && fallbackUri) return { uri: fallbackUri };
     return toRNSource(source);
   }, [useFallback, fallbackUri, source]);
 
-  if (!rnSource) return null;
+  if (!rnSource) {
+    return <View style={[style, styles.placeholder]} />;
+  }
+
   return (
-    <RNImage
-      source={rnSource}
-      style={style}
-      resizeMode={resizeMode}
-      accessibilityIgnoresInvertColors={accessibilityIgnoresInvertColors}
-      onError={() => {
-        if (!useFallback && fallbackUri) setUseFallback(true);
-      }}
-    />
+    <View style={[style, styles.shell]}>
+      <RNImage
+        key={`${activeUri ?? 'img'}-${retryKey}`}
+        source={rnSource}
+        style={StyleSheet.absoluteFill}
+        resizeMode={resizeMode}
+        accessibilityIgnoresInvertColors={accessibilityIgnoresInvertColors}
+        onLoad={(e) => {
+          const w = e?.nativeEvent?.source?.width;
+          const h = e?.nativeEvent?.source?.height;
+          if (w && h && onLoadDimensions) onLoadDimensions(w, h);
+          if (
+            !useFallback &&
+            primaryUri &&
+            /_t\.[a-z0-9]+($|\?)/i.test(primaryUri)
+          ) {
+            markThumbExists(primaryUri);
+          }
+        }}
+        onError={() => {
+          if (!useFallback && fallbackUri) {
+            if (primaryUri && /_t\.[a-z0-9]+($|\?)/i.test(primaryUri)) {
+              markThumbMissing(primaryUri);
+            }
+            setUseFallback(true);
+            return;
+          }
+          if (retryKey < 2) {
+            const next = retryKey + 1;
+            setTimeout(() => setRetryKey(next), 350 * next);
+          }
+        }}
+      />
+    </View>
   );
 }
 
 export const cachedImageStyles = StyleSheet.create({
   fill: { width: '100%', height: '100%' },
+});
+
+const styles = StyleSheet.create({
+  shell: {
+    overflow: 'hidden',
+    backgroundColor: PLACEHOLDER_BG,
+  },
+  placeholder: {
+    backgroundColor: PLACEHOLDER_BG,
+  },
 });

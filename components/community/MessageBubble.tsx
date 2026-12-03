@@ -19,6 +19,7 @@ import type { ChatMessage, ChatProfile, ChatTrip, FeedPost, PollData } from '../
 import { chatRepo, isOwnSender, isTripParticipant } from '../../lib/chat/repository';
 import { Avatar } from '../common/Avatar';
 import { PostMessageCard } from './PostMessageCard';
+import { AboutYouMessageCard } from './AboutYouMessageCard';
 import { TripMessageCard } from './TripMessageCard';
 import { LinkPreviewCard } from './LinkPreviewCard';
 
@@ -49,6 +50,12 @@ interface MessageBubbleProps {
   onOpenTrip?: (trip: ChatTrip) => void;
   onVotePoll?: (pollId: string, optionId: string) => void;
   onViewPost?: (postId: string) => void;
+  onViewAboutYou?: (meta: {
+    aboutYouPostId: string;
+    authorId: string;
+    slideIndex?: number;
+    cityName?: string;
+  }) => void;
   onOpenTaggedTrip?: (tripId: string) => void;
   onAvatarPress?: (userId: string) => void;
 }
@@ -72,6 +79,7 @@ export function MessageBubble({
   onOpenTrip,
   onVotePoll,
   onViewPost,
+  onViewAboutYou,
   onOpenTaggedTrip,
   onAvatarPress,
 }: MessageBubbleProps) {
@@ -213,6 +221,94 @@ export function MessageBubble({
               : undefined
           }
         />
+      ) : message.kind === 'about_you' ||
+        message.metadata?.source === 'about_you' ? (
+        <View>
+          <AboutYouMessageCard
+            imageUrl={message.imageUrl}
+            authorName={
+              typeof message.metadata?.authorName === 'string'
+                ? message.metadata.authorName
+                : postAuthor?.fullName
+            }
+            authorAvatar={
+              typeof message.metadata?.authorAvatar === 'string'
+                ? message.metadata.authorAvatar
+                : postAuthor?.avatar
+            }
+            previewLabel={
+              typeof message.metadata?.previewLabel === 'string'
+                ? message.metadata.previewLabel
+                : undefined
+            }
+            contextLabel={
+              typeof message.metadata?.contextLabel === 'string'
+                ? message.metadata.contextLabel
+                : undefined
+            }
+            locationLabel={
+              typeof message.metadata?.locationLabel === 'string'
+                ? message.metadata.locationLabel
+                : undefined
+            }
+            targetType={
+              message.metadata?.targetType === 'slide' ||
+              message.metadata?.targetType === 'city' ||
+              message.metadata?.targetType === 'post'
+                ? message.metadata.targetType
+                : 'post'
+            }
+            cityName={
+              typeof message.metadata?.cityName === 'string'
+                ? message.metadata.cityName
+                : undefined
+            }
+            slideIndex={
+              typeof message.metadata?.slideIndex === 'number'
+                ? message.metadata.slideIndex
+                : undefined
+            }
+            slideCount={
+              typeof message.metadata?.slideCount === 'number'
+                ? message.metadata.slideCount
+                : undefined
+            }
+            onView={() => {
+              const aboutYouPostId =
+                typeof message.metadata?.aboutYouPostId === 'string'
+                  ? message.metadata.aboutYouPostId
+                  : '';
+              const authorId =
+                typeof message.metadata?.authorId === 'string'
+                  ? message.metadata.authorId
+                  : '';
+              if (!aboutYouPostId || !authorId) return;
+              onViewAboutYou?.({
+                aboutYouPostId,
+                authorId,
+                slideIndex:
+                  typeof message.metadata?.slideIndex === 'number'
+                    ? message.metadata.slideIndex
+                    : undefined,
+                cityName:
+                  typeof message.metadata?.cityName === 'string'
+                    ? message.metadata.cityName
+                    : undefined,
+              });
+            }}
+          />
+          {message.body?.trim() ? (
+            <View
+              style={[
+                styles.bubble,
+                isMine ? styles.mine : styles.theirs,
+                styles.aboutYouNote,
+              ]}
+            >
+              <Text style={styles.body}>{message.body.trim()}</Text>
+            </View>
+          ) : null}
+        </View>
       ) : message.kind === 'poll' && poll ? (
         <View style={[styles.bubble, isMine ? styles.mine : styles.theirs, styles.pollBox]}>
           <Text style={styles.pollQ}>{poll.question}</Text>
@@ -332,6 +428,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
     position: 'relative',
+  },
+  aboutYouNote: {
+    marginTop: 6,
+    maxWidth: 240,
   },
   theirs: { backgroundColor: '#ECECEC', alignSelf: 'flex-start' },
   mine: { backgroundColor: colors.brandMint, alignSelf: 'flex-end' },

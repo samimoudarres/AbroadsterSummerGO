@@ -96,6 +96,8 @@ export default function AbroadsterMap({
   searchPin,
   mapActive = true,
   selectedPersonId = null,
+  onMapPress,
+  looseClustering = false,
 }: AbroadsterMapProps) {
   const mapNodeRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<any>(null);
@@ -104,6 +106,7 @@ export default function AbroadsterMap({
   );
   const markerLibRef = useRef<any>(null);
   const onRegionChangeRef = useRef(onRegionChange);
+  const onMapPressRef = useRef(onMapPress);
   const callbacksRef = useRef({
     onPersonPress,
     onTripPress,
@@ -112,9 +115,12 @@ export default function AbroadsterMap({
   });
   const styleModeRef = useRef(styleMode);
   styleModeRef.current = styleMode;
+  const pendingFlyToRef = useRef(flyTo ?? null);
+  pendingFlyToRef.current = flyTo ?? null;
 
   useEffect(() => {
     onRegionChangeRef.current = onRegionChange;
+    onMapPressRef.current = onMapPress;
     callbacksRef.current = {
       onPersonPress,
       onTripPress,
@@ -158,11 +164,15 @@ export default function AbroadsterMap({
         if (cancelled) return;
         markerLibRef.current = MarkerClass;
 
+        // Prefer a pending flyTo (host city) over the Paris default on first paint.
+        const boot = pendingFlyToRef.current;
         const map = new GL.Map({
           container: el,
           style: getMapStyle(styleModeRef.current),
-          center: [DEFAULT_CENTER.longitude, DEFAULT_CENTER.latitude],
-          zoom: DEFAULT_CENTER.zoom,
+          center: boot
+            ? [boot.longitude, boot.latitude]
+            : [DEFAULT_CENTER.longitude, DEFAULT_CENTER.latitude],
+          zoom: boot?.zoom ?? DEFAULT_CENTER.zoom,
           attributionControl: false,
         });
 
@@ -187,9 +197,19 @@ export default function AbroadsterMap({
 
         map.on('load', () => {
           map.resize();
+          const pending = pendingFlyToRef.current;
+          if (pending) {
+            map.jumpTo({
+              center: [pending.longitude, pending.latitude],
+              zoom: pending.zoom ?? 13.5,
+            });
+          }
           emitRegion();
         });
         map.on('moveend', emitRegion);
+        map.on('click', () => {
+          onMapPressRef.current?.();
+        });
         map.on('error', (e: any) => {
           console.error('Mapbox/MapLibre error', e?.error || e);
         });
@@ -224,15 +244,22 @@ export default function AbroadsterMap({
     else map.once('load', apply);
   }, [styleMode]);
 
+  // Hold flyTo until the map exists — login often centers before Mapbox finishes init.
   useEffect(() => {
+    pendingFlyToRef.current = flyTo ?? null;
+    if (!flyTo) return;
     const map = mapRef.current;
-    if (!map || !flyTo) return;
-    map.flyTo({
-      center: [flyTo.longitude, flyTo.latitude],
-      zoom: flyTo.zoom ?? 13.5,
-      essential: true,
-      duration: 1200,
-    });
+    if (!map) return;
+    const run = () => {
+      map.flyTo({
+        center: [flyTo.longitude, flyTo.latitude],
+        zoom: flyTo.zoom ?? 13.5,
+        essential: true,
+        duration: 1200,
+      });
+    };
+    if (map.loaded?.() || map.isStyleLoaded?.()) run();
+    else map.once('load', run);
   }, [flyTo]);
 
   useEffect(() => {
@@ -274,7 +301,9 @@ export default function AbroadsterMap({
       };
 
       const zoom = mapRef.current.getZoom?.() ?? DEFAULT_CENTER.zoom;
-      const clusters = clusterMapPins(people, trips, programs, zoom);
+      const clusters = clusterMapPins(people, trips, programs, zoom, {
+        loose: looseClustering,
+      });
 
       for (const cluster of clusters) {
         if (cluster.isSingleton && cluster.members.length === 1) {
@@ -290,7 +319,7 @@ export default function AbroadsterMap({
               e.stopPropagation();
               callbacksRef.current.onProgramPress(program);
             };
-            upsert(key, sig, program.longitude, program.latitude, el, 'bottom');
+            upsert(key, sig, program.longitude, program.latitude, el, 'center');
           } else if (m.kind === 'trip') {
             const trip = m.trip;
             const glow =
@@ -311,7 +340,7 @@ export default function AbroadsterMap({
               e.stopPropagation();
               callbacksRef.current.onTripPress(trip);
             };
-            upsert(key, sig, trip.longitude, trip.latitude, el, 'bottom');
+            upsert(key, sig, trip.longitude, trip.latitude, el, 'center');
           } else {
             const person = m.person;
             const rawAvatar = await ensureImageUri(person.avatar);
@@ -322,33 +351,45 @@ export default function AbroadsterMap({
             if (cancelled) return;
             const key = cluster.id;
             const selected = selectedPersonId === person.id;
-            const sig = `${avatarUri}|${person.latitude}|${person.longitude}|${person.isCurrentUser ? 'me' : ''}|${selected ? 'sel' : ''}`;
-            const el = buildPersonMarker(person, avatarUri, selected);
+            const compact = looseClustering;
+            const sig = `${avatarUri}|${person.latitude}|${person.longitude}|${person.isCurrentUser ? 'me' : ''}|${selected ? 'sel' : ''}|${compact ? 'c' : ''}`;
+            const el = buildPersonMarker(person, avatarUri, selected, compact);
             el.onclick = (e) => {
               e.stopPropagation();
               callbacksRef.current.onPersonPress(person);
             };
-            upsert(key, sig, person.longitude, person.latitude, el, 'bottom');
+            upsert(key, sig, person.longitude, person.latitude, el, 'center');
           }
           continue;
         }
 
-        const faceUris = (
-          await Promise.all(
-            cluster.faceSources.map((src) =>
-              ensureImageUri(src as ImageSource),
-            ),
-          )
-        ).filter((uri): uri is string => Boolean(uri));
+        const { defaultAvatarUrl } = await import('../../lib/images');
+        const { clusterFaceSlots } = await import('../../lib/map/clusterPins');
+        const personMembers = cluster.members.filter(
+          (mem) => mem.kind === 'person',
+        ) as { kind: 'person'; person: UserProfile }[];
+        const slots = clusterFaceSlots(
+          cluster.members,
+          cluster.crowdLayout ? 5 : 4,
+        );
+        const faceUris = await Promise.all(
+          slots.map(async (slot) => {
+            const raw = await ensureImageUri(slot.source as ImageSource);
+            return raw || defaultAvatarUrl(slot.name || 'A');
+          }),
+        );
         if (cancelled) return;
         const glow = glowForKind(cluster.glowKind);
         const labels = {
           title: cluster.title,
           subtitle: cluster.subtitle ?? '',
         };
+        const peopleCount = personMembers.length;
         const key = cluster.id;
-        const sig = `${cluster.glowKind}|${faceUris.join(',')}|${labels.title}|${labels.subtitle}|${cluster.latitude}|${cluster.longitude}|${zoom}`;
-        const el = buildGroupMarker(faceUris, glow, labels);
+        const sig = `${cluster.glowKind}|${faceUris.join(',')}|${labels.title}|${labels.subtitle}|${cluster.latitude}|${cluster.longitude}|${zoom}|${cluster.crowdLayout ? 'crowd' : 'stack'}|${peopleCount}`;
+        const el = cluster.crowdLayout
+          ? buildCrowdMarker(faceUris, glow, labels, peopleCount)
+          : buildGroupMarker(faceUris, glow, labels);
         el.onclick = (e) => {
           e.stopPropagation();
           const press = callbacksRef.current.onClusterPress;
@@ -375,7 +416,7 @@ export default function AbroadsterMap({
           if (!map) return;
           map.flyTo({
             center: [cluster.longitude, cluster.latitude],
-            zoom: map.getZoom() + 1.5,
+            zoom: Math.max(map.getZoom() + 1.8, 12.2),
           });
         };
         upsert(
@@ -384,7 +425,7 @@ export default function AbroadsterMap({
           cluster.longitude,
           cluster.latitude,
           el,
-          'bottom',
+          'center',
         );
       }
 
@@ -478,7 +519,7 @@ export default function AbroadsterMap({
       map.off('style.load', ready);
       map.off('moveend', ready);
     };
-  }, [people, trips, programs, userLocation, searchPin, mapActive, selectedPersonId]);
+  }, [people, trips, programs, userLocation, searchPin, mapActive, selectedPersonId, looseClustering]);
 
   return (
     <View style={styles.container} collapsable={false}>
@@ -581,17 +622,20 @@ function buildPersonMarker(
   person: UserProfile,
   avatarUri: string,
   selected = false,
+  compact = false,
 ): HTMLDivElement {
   const wrap = document.createElement('div');
   preparePinWrap(wrap);
   // Person avatars above program logos when they share a spot
-  wrap.style.zIndex = selected ? '6' : '4';
+  // Keep people above campus logos when pins are nearby.
+  wrap.style.zIndex = selected ? '8' : '6';
   const isMe = Boolean(person.isCurrentUser);
   const emphasize = isMe || selected;
+  const sizePx = emphasize ? 52 : compact ? 40 : 45;
 
   const ring = document.createElement('div');
-  ring.style.width = emphasize ? '52px' : '45px';
-  ring.style.height = emphasize ? '52px' : '45px';
+  ring.style.width = `${sizePx}px`;
+  ring.style.height = `${sizePx}px`;
   ring.style.flexShrink = '0';
   ring.style.borderRadius = '100px';
   ring.style.border = emphasize ? '3px solid #175864' : '2.5px solid white';
@@ -610,11 +654,98 @@ function buildPersonMarker(
   ring.appendChild(img);
 
   wrap.appendChild(ring);
-  appendPinLabel(
-    wrap,
-    isMe ? 'You' : person.firstName,
-    isMe ? person.hostCity || person.homeUniversity : person.homeUniversity,
-  );
+  const showCaption = !compact || selected || isMe;
+  if (showCaption) {
+    appendPinLabel(
+      wrap,
+      isMe ? 'You' : person.firstName,
+      compact
+        ? ''
+        : isMe
+          ? person.hostCity || person.homeUniversity
+          : person.homeUniversity,
+    );
+  }
+  return wrap;
+}
+
+/** Snapchat Bitmoji-style side-by-side city crowd. */
+function buildCrowdMarker(
+  avatarUris: string[],
+  glow: string,
+  labels: { title: string; subtitle: string },
+  totalCount: number,
+): HTMLDivElement {
+  const wrap = document.createElement('div');
+  preparePinWrap(wrap);
+  wrap.style.zIndex = '5';
+
+  const base = document.createElement('div');
+  base.style.display = 'flex';
+  base.style.flexDirection = 'row';
+  base.style.alignItems = 'center';
+  base.style.padding = '6px 10px';
+  base.style.borderRadius = '999px';
+  base.style.background = 'rgba(255,255,255,0.55)';
+  base.style.boxShadow = `0 4px 14px rgba(0,0,0,0.18), 0 0 0 4px ${glow}33`;
+
+  const faceSize = 38;
+  const overlap = 22;
+  const shown = avatarUris.slice(0, 5);
+  const overflow = Math.max(0, totalCount - shown.length);
+
+  shown.forEach((uri, i) => {
+    const face = document.createElement('div');
+    face.style.width = `${faceSize}px`;
+    face.style.height = `${faceSize}px`;
+    face.style.borderRadius = '100px';
+    face.style.overflow = 'hidden';
+    face.style.border = '2px solid white';
+    face.style.marginLeft = i === 0 ? '0' : `-${overlap}px`;
+    face.style.zIndex = String(shown.length - i);
+    face.style.position = 'relative';
+    face.style.background = '#eee';
+    face.style.boxShadow = '0 2px 6px rgba(0,0,0,0.2)';
+    const img = document.createElement('img');
+    img.src = uri;
+    img.alt = '';
+    img.style.width = '100%';
+    img.style.height = '100%';
+    img.style.objectFit = 'cover';
+    img.onerror = () => {
+      // Keep a visible face even if the remote avatar URL fails.
+      void import('../../lib/images').then(({ defaultAvatarUrl }) => {
+        img.onerror = null;
+        img.src = defaultAvatarUrl('A');
+      });
+    };
+    face.appendChild(img);
+    base.appendChild(face);
+  });
+
+  if (overflow > 0) {
+    const more = document.createElement('div');
+    more.textContent = `+${overflow}`;
+    more.style.minWidth = '30px';
+    more.style.height = '30px';
+    more.style.borderRadius = '15px';
+    more.style.marginLeft = `-${overlap - 4}px`;
+    more.style.background = '#175864';
+    more.style.border = '2px solid white';
+    more.style.color = 'white';
+    more.style.fontSize = '11px';
+    more.style.fontWeight = '800';
+    more.style.display = 'flex';
+    more.style.alignItems = 'center';
+    more.style.justifyContent = 'center';
+    more.style.padding = '0 6px';
+    more.style.zIndex = '0';
+    more.style.position = 'relative';
+    base.appendChild(more);
+  }
+
+  wrap.appendChild(base);
+  appendPinLabel(wrap, labels.title, labels.subtitle);
   return wrap;
 }
 
@@ -626,9 +757,10 @@ function buildGroupMarker(
   const wrap = document.createElement('div');
   preparePinWrap(wrap);
 
+  const size = 52;
   const ring = document.createElement('div');
-  ring.style.width = '45px';
-  ring.style.height = '45px';
+  ring.style.width = `${size}px`;
+  ring.style.height = `${size}px`;
   ring.style.flexShrink = '0';
   ring.style.borderRadius = '100px';
   ring.style.border = '2.5px solid white';
@@ -637,24 +769,55 @@ function buildGroupMarker(
   ring.style.position = 'relative';
   ring.style.overflow = 'hidden';
 
-  const positions = [
-    { left: 3, top: 5, size: 21 },
-    { left: 22, top: 14, size: 17 },
-    { left: 8, top: 26, size: 15 },
-    { left: 24, top: 4, size: 13 },
-  ];
+  const uris = avatarUris.slice(0, 4);
+  const count = Math.max(uris.length, 1);
+  const positions =
+    count <= 1
+      ? [{ left: 0, top: 0, size }]
+      : count === 2
+        ? [
+            { left: size * 0.08, top: size * 0.18, size: size * 0.52 },
+            { left: size * 0.42, top: size * 0.28, size: size * 0.46 },
+          ]
+        : count === 3
+          ? [
+              { left: size * 0.14, top: size * 0.1, size: size * 0.47 },
+              { left: size * 0.49, top: size * 0.4, size: size * 0.38 },
+              { left: size * 0.2, top: size * 0.56, size: size * 0.33 },
+            ]
+          : [
+              { left: size * 0.06, top: size * 0.12, size: size * 0.42 },
+              { left: size * 0.52, top: size * 0.08, size: size * 0.29 },
+              { left: size * 0.52, top: size * 0.42, size: size * 0.38 },
+              { left: size * 0.18, top: size * 0.58, size: size * 0.31 },
+            ];
 
-  avatarUris.slice(0, 4).forEach((uri, i) => {
+  uris.forEach((uri, i) => {
     const img = document.createElement('img');
     img.src = uri;
-    const pos = positions[i];
-    img.style.position = 'absolute';
-    img.style.left = `${pos.left}px`;
-    img.style.top = `${pos.top}px`;
-    img.style.width = `${pos.size}px`;
-    img.style.height = `${pos.size}px`;
-    img.style.borderRadius = '100px';
-    img.style.objectFit = 'cover';
+    const pos = positions[i] ?? positions[0];
+    if (count <= 1) {
+      img.style.width = '100%';
+      img.style.height = '100%';
+      img.style.objectFit = 'cover';
+      img.style.display = 'block';
+    } else {
+      img.style.position = 'absolute';
+      img.style.left = `${pos.left}px`;
+      img.style.top = `${pos.top}px`;
+      img.style.width = `${pos.size}px`;
+      img.style.height = `${pos.size}px`;
+      img.style.borderRadius = '100px';
+      img.style.objectFit = 'cover';
+      img.style.border = '1.5px solid white';
+      img.style.boxSizing = 'border-box';
+    }
+    img.onerror = () => {
+      void import('../../lib/images').then(({ defaultAvatarUrl }) => {
+        img.onerror = null;
+        img.src = defaultAvatarUrl('A');
+      });
+    };
     ring.appendChild(img);
   });
 
@@ -669,11 +832,11 @@ function buildProgramMarker(program: ProgramPin, logoUri: string): HTMLDivElemen
   wrap.style.zIndex = '2';
 
   const ring = document.createElement('div');
-  ring.style.width = '65px';
-  ring.style.height = '65px';
+  ring.style.width = '22px';
+  ring.style.height = '22px';
   ring.style.flexShrink = '0';
   ring.style.borderRadius = '100px';
-  ring.style.border = '2.5px solid white';
+  ring.style.border = '2px solid white';
   ring.style.boxShadow = liquidGlassGlow(colors.programBlue);
   ring.style.overflow = 'hidden';
   ring.style.background = program.accent || colors.programBlue;
@@ -688,7 +851,7 @@ function buildProgramMarker(program: ProgramPin, logoUri: string): HTMLDivElemen
     .toUpperCase();
   letter.style.fontFamily = 'system-ui, sans-serif';
   letter.style.fontWeight = '800';
-  letter.style.fontSize = '22px';
+  letter.style.fontSize = '10px';
   letter.style.color = 'white';
   ring.appendChild(letter);
 

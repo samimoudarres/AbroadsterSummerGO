@@ -4,7 +4,34 @@ import { colors } from '../../constants/theme';
 import { shortTripTitle } from '../../lib/geo';
 import { defaultAvatarUrl, ensureImageUri, toImageUri } from '../../lib/images';
 import type { ProgramPin, TripPin, UserProfile } from '../../data/types';
-import type { MapCluster } from '../../lib/map/clusterPins';
+import { clusterFaceSlots, type MapCluster } from '../../lib/map/clusterPins';
+
+/** Pack N faces inside a circle (matches GroupAvatar proportions). */
+function stackFacePositions(
+  count: number,
+  size: number,
+): { left: number; top: number; size: number }[] {
+  if (count <= 1) return [{ left: 0, top: 0, size }];
+  if (count === 2) {
+    return [
+      { left: size * 0.08, top: size * 0.18, size: size * 0.52 },
+      { left: size * 0.42, top: size * 0.28, size: size * 0.46 },
+    ];
+  }
+  if (count === 3) {
+    return [
+      { left: size * 0.14, top: size * 0.1, size: size * 0.47 },
+      { left: size * 0.49, top: size * 0.4, size: size * 0.38 },
+      { left: size * 0.2, top: size * 0.56, size: size * 0.33 },
+    ];
+  }
+  return [
+    { left: size * 0.06, top: size * 0.12, size: size * 0.42 },
+    { left: size * 0.52, top: size * 0.08, size: size * 0.29 },
+    { left: size * 0.52, top: size * 0.42, size: size * 0.38 },
+    { left: size * 0.18, top: size * 0.58, size: size * 0.31 },
+  ];
+}
 
 function PinCaption({ title, subtitle }: { title: string; subtitle?: string }) {
   return (
@@ -56,18 +83,22 @@ export function PersonPinView({
   person,
   selected,
   onPress,
+  /** Find-friends city expand: avatar only so crowds stay readable. */
+  compact = false,
 }: {
   person: UserProfile;
   selected: boolean;
   onPress: () => void;
+  compact?: boolean;
 }) {
   const emphasize = Boolean(person.isCurrentUser) || selected;
-  const size = emphasize ? 52 : 45;
+  const size = emphasize ? 52 : compact ? 40 : 45;
   const glow = emphasize ? colors.brandTeal : colors.statusGreenGlow;
   const uri = useResolvedUri(
     person.avatar,
     person.fullName || person.firstName,
   );
+  const showCaption = !compact || selected || Boolean(person.isCurrentUser);
   return (
     <Pressable onPress={onPress} style={styles.pinWrap} hitSlop={6}>
       <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
@@ -89,14 +120,18 @@ export function PersonPinView({
           <Image source={{ uri }} style={styles.pinImg} />
         </View>
       </View>
-      <PinCaption
-        title={person.isCurrentUser ? 'You' : person.firstName}
-        subtitle={
-          person.isCurrentUser
-            ? person.hostCity || person.homeUniversity
-            : person.homeUniversity
-        }
-      />
+      {showCaption ? (
+        <PinCaption
+          title={person.isCurrentUser ? 'You' : person.firstName}
+          subtitle={
+            compact
+              ? undefined
+              : person.isCurrentUser
+                ? person.hostCity || person.homeUniversity
+                : person.homeUniversity
+          }
+        />
+      ) : null}
     </Pressable>
   );
 }
@@ -202,7 +237,7 @@ export function ProgramPinView({
   program: ProgramPin;
   onPress: () => void;
 }) {
-  const size = 48;
+  const size = 22;
   const letter = (program.shortName || program.name || '?').charAt(0);
   const logoUri = useOptionalImageUri(program.logo);
   const glow = colors.programBlue;
@@ -238,7 +273,7 @@ export function ProgramPinView({
   );
 }
 
-/** Cluster of nearby pins (Snap Map style). */
+/** Cluster of nearby pins — Bitmoji-style row when `crowdLayout`. */
 export function ClusterPinView({
   cluster,
   onPress,
@@ -246,7 +281,6 @@ export function ClusterPinView({
   cluster: MapCluster;
   onPress: () => void;
 }) {
-  const size = 52;
   const glow =
     cluster.glowKind === 'person'
       ? colors.statusGreenGlow
@@ -257,36 +291,100 @@ export function ClusterPinView({
           : cluster.glowKind === 'past'
             ? colors.filterGray
             : colors.programBlue;
-  const faces = cluster.faceSources.slice(0, 4);
-  const [uris, setUris] = useState<string[]>([]);
+  const maxFaces = cluster.crowdLayout ? 5 : 4;
+  const slots = clusterFaceSlots(cluster.members, maxFaces);
+  const faceKey = slots
+    .map((s) => `${String(s.source ?? '')}:${s.name}`)
+    .join('|');
+  const [uris, setUris] = useState<string[]>(() =>
+    slots.map((s) => defaultAvatarUrl(s.name)),
+  );
+  const totalPeople = cluster.members.filter((m) => m.kind === 'person').length;
+  const overflow =
+    cluster.crowdLayout && totalPeople > slots.length
+      ? totalPeople - slots.length
+      : 0;
 
   useEffect(() => {
     let cancelled = false;
+    setUris(slots.map((s) => defaultAvatarUrl(s.name)));
     (async () => {
       const next: string[] = [];
-      for (const src of faces) {
+      for (const slot of slots) {
         const uri =
-          (await ensureImageUri(src as any)) ||
-          toImageUri(src as any) ||
-          defaultAvatarUrl('A');
-        next.push(uri);
+          (await ensureImageUri(slot.source as any)) ||
+          toImageUri(slot.source as any) ||
+          defaultAvatarUrl(slot.name);
+        next.push(uri || defaultAvatarUrl(slot.name));
       }
       if (!cancelled) setUris(next);
     })().catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [cluster.id, faces.join('|')]);
+  }, [cluster.id, faceKey]);
 
-  const positions =
-    uris.length <= 1
-      ? [{ left: 0, top: 0, size }]
-      : [
-          { left: 2, top: 4, size: 28 },
-          { left: 22, top: 10, size: 24 },
-          { left: 6, top: 26, size: 20 },
-          { left: 26, top: 2, size: 18 },
-        ];
+  if (cluster.crowdLayout) {
+    const faceSize = 38;
+    const overlap = 22;
+    const shown = Math.max(uris.length, 1);
+    const rowWidth =
+      faceSize + (shown - 1) * (faceSize - overlap) + (overflow > 0 ? 28 : 0);
+    return (
+      <Pressable onPress={onPress} style={styles.pinWrap} hitSlop={6}>
+        <View style={styles.crowdBase}>
+          <View style={[styles.crowdRow, { width: rowWidth, height: faceSize + 6 }]}>
+            {uris.map((uri, i) => (
+              <View
+                key={`${cluster.id}-crowd-${i}`}
+                style={[
+                  styles.crowdFace,
+                  {
+                    width: faceSize,
+                    height: faceSize,
+                    borderRadius: faceSize / 2,
+                    marginLeft: i === 0 ? 0 : -overlap,
+                    zIndex: shown - i,
+                    borderColor: colors.white,
+                    shadowColor: glow,
+                  },
+                ]}
+              >
+                <Image
+                  source={{ uri }}
+                  style={styles.pinImg}
+                  onError={() => {
+                    setUris((prev) => {
+                      const copy = [...prev];
+                      copy[i] = defaultAvatarUrl(slots[i]?.name || 'A');
+                      return copy;
+                    });
+                  }}
+                />
+              </View>
+            ))}
+            {overflow > 0 ? (
+              <View
+                style={[
+                  styles.crowdMore,
+                  {
+                    marginLeft: -overlap + 4,
+                    zIndex: 0,
+                  },
+                ]}
+              >
+                <Text style={styles.crowdMoreText}>+{overflow}</Text>
+              </View>
+            ) : null}
+          </View>
+        </View>
+        <PinCaption title={cluster.title} subtitle={cluster.subtitle} />
+      </Pressable>
+    );
+  }
+
+  const size = 52;
+  const positions = stackFacePositions(Math.max(uris.length, 1), size);
 
   return (
     <Pressable onPress={onPress} style={styles.pinWrap} hitSlop={6}>
@@ -309,15 +407,18 @@ export function ClusterPinView({
                 cluster.glowKind === 'program'
                   ? colors.programBlue
                   : colors.groupAvatarBg,
+              overflow: 'hidden',
             },
           ]}
         >
-          {uris.length === 0 ? (
-            <View
-              style={[styles.pinImg, { backgroundColor: colors.groupAvatarBg }]}
+          {uris.length <= 1 ? (
+            <Image
+              source={{ uri: uris[0] || defaultAvatarUrl(slots[0]?.name || 'A') }}
+              style={styles.pinImg}
+              onError={() => {
+                setUris([defaultAvatarUrl(slots[0]?.name || 'A')]);
+              }}
             />
-          ) : uris.length === 1 ? (
-            <Image source={{ uri: uris[0] }} style={styles.pinImg} />
           ) : (
             uris.map((uri, i) => {
               const pos = positions[i] ?? positions[0];
@@ -325,6 +426,13 @@ export function ClusterPinView({
                 <Image
                   key={`${cluster.id}-f-${i}`}
                   source={{ uri }}
+                  onError={() => {
+                    setUris((prev) => {
+                      const copy = [...prev];
+                      copy[i] = defaultAvatarUrl(slots[i]?.name || 'A');
+                      return copy;
+                    });
+                  }}
                   style={{
                     position: 'absolute',
                     left: pos.left,
@@ -426,7 +534,42 @@ function useOptionalImageUri(source: unknown): string {
 const styles = StyleSheet.create({
   pinWrap: {
     alignItems: 'center',
-    maxWidth: 110,
+    maxWidth: 200,
+  },
+  crowdBase: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.55)',
+  },
+  crowdRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  crowdFace: {
+    overflow: 'hidden',
+    borderWidth: 2,
+    backgroundColor: '#eee',
+    shadowOpacity: 0.35,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 4,
+  },
+  crowdMore: {
+    minWidth: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: colors.brandTeal,
+    borderWidth: 2,
+    borderColor: colors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 6,
+  },
+  crowdMoreText: {
+    color: colors.white,
+    fontSize: 11,
+    fontWeight: '800',
   },
   glowHalo: {
     position: 'absolute',
@@ -472,7 +615,7 @@ const styles = StyleSheet.create({
   programLetter: {
     color: colors.white,
     fontWeight: '800',
-    fontSize: 18,
+    fontSize: 13,
   },
   captionChip: {
     marginTop: 4,

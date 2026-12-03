@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Image,
   Keyboard,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -9,9 +10,18 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { BlurView } from 'expo-blur';
 import BottomSheet, { BottomSheetFlatList } from '@gorhom/bottom-sheet';
 import { Ionicons, MaterialIcons } from '@expo/vector-icons';
-import { colors, fonts } from '../../constants/theme';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
+import { BRAND_TEAL, colors, fonts } from '../../constants/theme';
 import type {
   FilterChip,
   MapListItem,
@@ -23,12 +33,21 @@ import type {
 import { GroupAvatar } from './GroupAvatar';
 import { Avatar } from '../common/Avatar';
 import { toImageSource } from '../../lib/images';
-import { isOwnSender, isTripParticipant } from '../../lib/chat/repository';
+import {
+  chatRepo,
+  isOwnSender,
+  isTripParticipant,
+} from '../../lib/chat/repository';
 
 type RowItem =
   | MapListItem
   | { kind: 'section'; id: string; title: string }
-  | { kind: 'empty'; id: string; title: string };
+  | { kind: 'empty'; id: string; title: string }
+  | {
+      kind: 'guest-lock';
+      id: string;
+      lockedPeople: MapListPersonItem[];
+    };
 
 interface MapDrawerProps {
   items: MapListItem[];
@@ -46,9 +65,18 @@ interface MapDrawerProps {
   sheetRef?: React.RefObject<BottomSheet | null>;
   /** Bump to open the search field (e.g. from the location pill). */
   searchFocusNonce?: number;
+  /** False when map tab is hidden — used to count tip visits. */
+  mapActive?: boolean;
+  /** Bump after friend quiz finishes so the tip can appear on the map. */
+  searchTipNonce?: number;
   /** School/program chip is active — show people list (or empty state). */
   filterActive?: boolean;
   filterEmptyLabel?: string;
+  /** Guest browse: blur everyone after the first two people. */
+  guestMode?: boolean;
+  /** Initial bottom-sheet snap (guest Europe overview uses collapsed). */
+  initialSnapIndex?: number;
+  onGuestCreateAccount?: () => void;
 }
 
 export function MapDrawer({
@@ -66,13 +94,87 @@ export function MapDrawer({
   onRequestJoin,
   sheetRef,
   searchFocusNonce = 0,
+  mapActive = true,
+  searchTipNonce = 0,
   filterActive = false,
   filterEmptyLabel,
+  guestMode = false,
+  onGuestCreateAccount,
+  initialSnapIndex = 1,
 }: MapDrawerProps) {
   const internalRef = useRef<BottomSheet>(null);
   const ref = sheetRef ?? internalRef;
   const inputRef = useRef<TextInput>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [showSearchTip, setShowSearchTip] = useState(false);
+  const tipBounce = useSharedValue(0);
+  const wasMapActive = useRef(false);
+  const lastTipNonce = useRef(0);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const considerTipVisit = async () => {
+      try {
+        const settings = await chatRepo.getMySettings();
+        if (!settings.onboarding.friend_quiz_done) {
+          if (!cancelled) setShowSearchTip(false);
+          return;
+        }
+        const {
+          getMapSearchTipViews,
+          bumpMapSearchTipViews,
+        } = await import('../../lib/map/searchTipStorage');
+        const views = await getMapSearchTipViews();
+        if (views >= 2) {
+          if (!cancelled) setShowSearchTip(false);
+          return;
+        }
+        const next = await bumpMapSearchTipViews();
+        if (!cancelled) setShowSearchTip(next <= 2);
+      } catch {
+        if (!cancelled) setShowSearchTip(false);
+      }
+    };
+
+    if (!mapActive) {
+      wasMapActive.current = false;
+      setShowSearchTip(false);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const enteredMap = !wasMapActive.current;
+    wasMapActive.current = true;
+    const quizJustFinished =
+      searchTipNonce > 0 && searchTipNonce !== lastTipNonce.current;
+    if (quizJustFinished) lastTipNonce.current = searchTipNonce;
+
+    if (enteredMap || quizJustFinished) {
+      void considerTipVisit();
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [mapActive, searchTipNonce]);
+
+  useEffect(() => {
+    if (!showSearchTip || searchOpen) return;
+    tipBounce.value = withRepeat(
+      withSequence(
+        withTiming(-7, { duration: 520, easing: Easing.inOut(Easing.quad) }),
+        withTiming(0, { duration: 520, easing: Easing.inOut(Easing.quad) }),
+      ),
+      -1,
+      false,
+    );
+  }, [showSearchTip, searchOpen, tipBounce]);
+
+  const tipAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: tipBounce.value }],
+  }));
   const snapPoints = useMemo(() => [72, 320, '62%', '76%'], []);
   // Peek (72) → mid list → tall → search; start mid so list is usable
 
@@ -85,6 +187,7 @@ export function MapDrawer({
 
   useEffect(() => {
     if (!searchFocusNonce) return;
+    setShowSearchTip(false);
     setSearchOpen(true);
   }, [searchFocusNonce]);
 
@@ -95,6 +198,39 @@ export function MapDrawer({
     const schools = items.filter((i) => i.kind === 'program');
     const out: RowItem[] = [];
     const searching = searchQuery.trim().length > 0;
+
+    if (guestMode) {
+      if (searching) {
+        out.push({
+          kind: 'empty',
+          id: 'guest-search-lock',
+          title: 'Create an account to see everyone',
+        });
+        return out;
+      }
+      out.push({
+        kind: 'section',
+        id: 'section-people',
+        title: 'Students abroad',
+      });
+      if (people.length === 0) {
+        out.push({
+          kind: 'empty',
+          id: 'empty-guest',
+          title: filterEmptyLabel || 'Zoom into a city to preview students',
+        });
+        return out;
+      }
+      out.push(...people.slice(0, 2));
+      if (people.length > 2) {
+        out.push({
+          kind: 'guest-lock',
+          id: 'guest-lock',
+          lockedPeople: people.slice(2, 8) as MapListPersonItem[],
+        });
+      }
+      return out;
+    }
 
     if (filterActive) {
       out.push({
@@ -170,7 +306,7 @@ export function MapDrawer({
       out.push(...schools);
     }
     return out;
-  }, [items, searchQuery, filterActive, filterEmptyLabel]);
+  }, [items, searchQuery, filterActive, filterEmptyLabel, guestMode]);
 
   const dismissKeyboard = () => {
     Keyboard.dismiss();
@@ -183,10 +319,15 @@ export function MapDrawer({
     dismissKeyboard();
   };
 
+  const openSearch = () => {
+    setShowSearchTip(false);
+    setSearchOpen(true);
+  };
+
   return (
     <BottomSheet
       ref={ref}
-      index={1}
+      index={initialSnapIndex}
       snapPoints={snapPoints}
       enablePanDownToClose={false}
       handleIndicatorStyle={styles.handle}
@@ -198,10 +339,27 @@ export function MapDrawer({
         if (index <= 1) dismissKeyboard();
       }}
     >
-      <View style={styles.searchRow}>
+      <View
+        style={[
+          styles.searchRow,
+          showSearchTip && !searchOpen && styles.searchRowWithTip,
+        ]}
+      >
+        {showSearchTip && !searchOpen ? (
+          <Animated.View
+            style={[styles.searchTipWrap, tipAnimStyle]}
+            pointerEvents="box-none"
+          >
+            <Pressable onPress={openSearch} style={styles.searchTipBubble}>
+              <View style={styles.searchTipGlow} />
+              <Text style={styles.searchTipText}>Search for people here</Text>
+              <View style={styles.searchTipArrow} />
+            </Pressable>
+          </Animated.View>
+        ) : null}
         <View style={styles.searchTrack}>
           <Pressable
-            onPress={() => setSearchOpen(true)}
+            onPress={openSearch}
             hitSlop={8}
             style={styles.searchIconBtn}
           >
@@ -322,7 +480,23 @@ export function MapDrawer({
             return (
               <View style={styles.emptyWrap}>
                 <Text style={styles.emptyText}>{item.title}</Text>
+                {guestMode && item.id === 'guest-search-lock' ? (
+                  <Pressable
+                    style={styles.guestCta}
+                    onPress={() => onGuestCreateAccount?.()}
+                  >
+                    <Text style={styles.guestCtaText}>Create account</Text>
+                  </Pressable>
+                ) : null}
               </View>
+            );
+          }
+          if (item.kind === 'guest-lock') {
+            return (
+              <GuestLockedPeople
+                people={item.lockedPeople}
+                onCreateAccount={() => onGuestCreateAccount?.()}
+              />
             );
           }
           if (item.kind === 'person') {
@@ -331,6 +505,7 @@ export function MapDrawer({
                 item={item}
                 onPress={() => {
                   dismissKeyboard();
+                  // Guest: MapScreen shows create-account overlay (not signup immediately).
                   onPersonPress(item);
                 }}
               />
@@ -374,6 +549,50 @@ export function MapDrawer({
         }}
       />
     </BottomSheet>
+  );
+}
+
+function GuestLockedPeople({
+  people,
+  onCreateAccount,
+}: {
+  people: MapListPersonItem[];
+  onCreateAccount: () => void;
+}) {
+  return (
+    <View style={styles.guestLockWrap}>
+      <View style={styles.guestLockList} pointerEvents="none">
+        {people.map((item) => (
+          <View key={item.id} style={styles.row}>
+            <Avatar source={item.user.avatar} size={44} style={styles.avatar} />
+            <View style={styles.rowBody}>
+              <Text style={styles.name} numberOfLines={1}>
+                {item.user.fullName}
+              </Text>
+              <Text style={styles.detailText} numberOfLines={1}>
+                {item.detailLabel}
+              </Text>
+            </View>
+          </View>
+        ))}
+      </View>
+      {Platform.OS === 'web' ? (
+        <View style={[styles.guestLockBlur, styles.guestLockBlurWeb]} />
+      ) : (
+        <BlurView intensity={48} tint="light" style={styles.guestLockBlur} />
+      )}
+      <View style={styles.guestLockCard}>
+        <Text style={styles.guestLockTitle}>
+          Create an account to see everyone
+        </Text>
+        <Text style={styles.guestLockBody}>
+          Unlock full profiles, chats, and trips from students abroad.
+        </Text>
+        <Pressable style={styles.guestCta} onPress={onCreateAccount}>
+          <Text style={styles.guestCtaText}>Create account</Text>
+        </Pressable>
+      </View>
+    </View>
   );
 }
 
@@ -611,6 +830,50 @@ const styles = StyleSheet.create({
     paddingHorizontal: 13,
     paddingTop: 4,
     paddingBottom: 8,
+    position: 'relative',
+    zIndex: 5,
+    overflow: 'visible',
+  },
+  searchRowWithTip: {
+    paddingTop: 38,
+  },
+  searchTipWrap: {
+    position: 'absolute',
+    left: 10,
+    top: 0,
+    zIndex: 20,
+  },
+  searchTipBubble: {
+    backgroundColor: BRAND_TEAL,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    shadowColor: BRAND_TEAL,
+    shadowOpacity: 0.45,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 0 },
+    elevation: 8,
+    overflow: 'visible',
+  },
+  searchTipGlow: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: '#2A8A98',
+    borderRadius: 14,
+    opacity: 0.35,
+  },
+  searchTipText: {
+    fontFamily: fonts.bold,
+    fontSize: 13,
+    color: colors.white,
+  },
+  searchTipArrow: {
+    position: 'absolute',
+    left: 18,
+    bottom: -6,
+    width: 12,
+    height: 12,
+    backgroundColor: BRAND_TEAL,
+    transform: [{ rotate: '45deg' }],
   },
   searchTrack: {
     backgroundColor: colors.searchTrack,
@@ -846,5 +1109,62 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 2,
     lineHeight: 9,
+  },
+  guestLockWrap: {
+    marginHorizontal: 4,
+    marginBottom: 16,
+    borderRadius: 16,
+    overflow: 'hidden',
+    minHeight: 220,
+  },
+  guestLockList: {
+    paddingTop: 4,
+    opacity: 0.85,
+  },
+  guestLockBlur: {
+    ...StyleSheet.absoluteFill,
+  },
+  guestLockBlurWeb: {
+    backgroundColor: 'rgba(255,255,255,0.7)',
+  },
+  guestLockCard: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    top: '28%',
+    backgroundColor: colors.white,
+    borderRadius: 16,
+    padding: 16,
+    gap: 8,
+    shadowColor: '#000',
+    shadowOpacity: 0.1,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 4,
+  },
+  guestLockTitle: {
+    fontFamily: fonts.extraBold,
+    fontSize: 16,
+    color: colors.black,
+    textAlign: 'center',
+  },
+  guestLockBody: {
+    fontFamily: fonts.regular,
+    fontSize: 13,
+    lineHeight: 18,
+    color: colors.textMuted,
+    textAlign: 'center',
+  },
+  guestCta: {
+    marginTop: 6,
+    backgroundColor: BRAND_TEAL,
+    borderRadius: 100,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  guestCtaText: {
+    fontFamily: fonts.bold,
+    fontSize: 13,
+    color: colors.white,
   },
 });

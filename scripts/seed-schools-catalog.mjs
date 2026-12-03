@@ -220,6 +220,32 @@ function toInstitution(row) {
   };
 }
 
+/** Keep precomputed campus pins across Hipo refreshes. */
+function mergeInstitutionCoords(nextInstitutions) {
+  const prevPath = path.join(ROOT, 'data', 'catalog', 'institutions.json');
+  if (!fs.existsSync(prevPath)) return nextInstitutions;
+  try {
+    const prev = JSON.parse(fs.readFileSync(prevPath, 'utf8'));
+    if (!Array.isArray(prev)) return nextInstitutions;
+    const bySlug = new Map(prev.map((p) => [p.slug, p]));
+    return nextInstitutions.map((inst) => {
+      const old = bySlug.get(inst.slug);
+      if (
+        old &&
+        typeof old.latitude === 'number' &&
+        typeof old.longitude === 'number' &&
+        Number.isFinite(old.latitude) &&
+        Number.isFinite(old.longitude)
+      ) {
+        return { ...inst, latitude: old.latitude, longitude: old.longitude };
+      }
+      return inst;
+    });
+  } catch {
+    return nextInstitutions;
+  }
+}
+
 function buildInstitutions(hipo) {
   const seen = new Set();
   const out = [];
@@ -261,7 +287,7 @@ function buildInstitutions(hipo) {
   return out;
 }
 
-function buildPrograms() {
+function buildProgramsFromCurated() {
   return STUDY_PROGRAMS.map((p) => {
     const domain = (p.domains && p.domains[0]) || null;
     return {
@@ -280,6 +306,37 @@ function buildPrograms() {
       is_active: true,
     };
   });
+}
+
+/**
+ * Prefer the full spreadsheet-backed catalog when present (1k+ programs).
+ * Fall back to the small curated list for fresh clones.
+ */
+function buildPrograms() {
+  const fullPath = path.join(ROOT, 'data', 'catalog', 'programs.json');
+  try {
+    if (fs.existsSync(fullPath)) {
+      const existing = JSON.parse(fs.readFileSync(fullPath, 'utf8'));
+      if (Array.isArray(existing) && existing.length > STUDY_PROGRAMS.length) {
+        console.log(
+          `Using existing catalog programs.json (${existing.length} rows)`,
+        );
+        return existing.map((p) => {
+          const domain = (p.domains && p.domains[0]) || null;
+          return {
+            ...p,
+            short_name: p.short_name || p.shortName || p.name,
+            logo_url: p.logo_url || logoUrl(domain),
+            accent_hex: p.accent_hex || p.accentHex || brandFor(p.name),
+            is_active: p.is_active !== false,
+          };
+        });
+      }
+    }
+  } catch {
+    // fall through
+  }
+  return buildProgramsFromCurated();
 }
 
 async function upsertSupabase(institutions, programs) {
@@ -314,7 +371,18 @@ async function upsertSupabase(institutions, programs) {
 
   console.log('Upserting to Supabase…');
   await upsert('institutions', institutions, 'slug');
-  await upsert('study_programs', programs, 'slug');
+  // Full catalog lives in the app bundle. Bulk-uploading 1k+ rows burns free-tier
+  // DB/storage quotas — only sync programs when explicitly forced.
+  const forcePrograms = (process.env.FORCE_SEED_PROGRAMS || '').trim() === '1';
+  if (forcePrograms) {
+    await upsert('study_programs', programs, 'slug');
+  } else {
+    console.log(
+      `Skipping study_programs bulk upsert (${programs.length} rows). ` +
+        'App uses bundled programs.json; customs use upsert_custom_study_program. ' +
+        'Set FORCE_SEED_PROGRAMS=1 to force a full DB sync.',
+    );
+  }
 }
 
 async function main() {
@@ -322,7 +390,7 @@ async function main() {
   fs.mkdirSync(catalogDir, { recursive: true });
 
   const hipo = await fetchHipo();
-  const institutions = buildInstitutions(hipo);
+  const institutions = mergeInstitutionCoords(buildInstitutions(hipo));
   const programs = buildPrograms();
 
   fs.writeFileSync(

@@ -21,6 +21,7 @@ export type CachedImageProps = {
   priority?: 'low' | 'normal' | 'high';
   transition?: number;
   accessibilityIgnoresInvertColors?: boolean;
+  onLoadDimensions?: (width: number, height: number) => void;
 };
 
 // Platform files: CachedImage.native.tsx / CachedImage.web.tsx

@@ -1,61 +1,29 @@
-import type { ChatProfile, FeedPost } from '../../data/chatTypes';
-
-export type FeedRankContext = {
-  meId: string;
-  me: Pick<ChatProfile, 'homeUniversity' | 'studyAbroadProgram'>;
-  friendIds: Set<string>;
-};
+import type { FeedPost } from '../../data/chatTypes';
 
 /**
- * Home feed ranking: recent posts rise fast; your own fresh posts pin to the
- * top so a new share appears first. Friends / schools / stamps still boost.
+ * Home feed is chronological (newest first). Soft-pin / relevance scoring
+ * previously buried friends' and public posts under the viewer's own shares.
  */
-export function scoreHomeFeedPost(
-  post: FeedPost,
-  author: Pick<ChatProfile, 'homeUniversity' | 'studyAbroadProgram'> | null | undefined,
-  ctx: FeedRankContext,
-): number {
-  const hours = Math.max(
-    0,
-    (Date.now() - new Date(post.createdAt).getTime()) / 3600_000,
+export function sortHomeFeedChronological(posts: FeedPost[]): FeedPost[] {
+  return [...posts].sort(
+    (a, b) =>
+      new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
   );
-  // ~1000 when brand-new, ~500 at 12h, ~200 at ~2d, fades after a week
-  const recency = 1000 / (1 + hours / 12);
-
-  let score = recency;
-  if (post.authorId === ctx.meId) {
-    // Soft-pin own posts from the last 6h so create → home lands at #1
-    score += hours <= 6 ? 2500 : 600;
-  }
-  if (ctx.friendIds.has(post.authorId)) score += 450;
-  if (
-    author?.studyAbroadProgram &&
-    ctx.me.studyAbroadProgram &&
-    author.studyAbroadProgram === ctx.me.studyAbroadProgram
-  ) {
-    score += 250;
-  }
-  if (
-    author?.homeUniversity &&
-    ctx.me.homeUniversity &&
-    author.homeUniversity === ctx.me.homeUniversity
-  ) {
-    score += 120;
-  }
-  score += (post.stampCount ?? 0) * 4;
-  return score;
 }
 
+/** @deprecated Prefer sortHomeFeedChronological — kept for any legacy callers. */
+export function scoreHomeFeedPost(
+  _post: FeedPost,
+  _author: unknown,
+  _ctx: unknown,
+): number {
+  return 0;
+}
+
+/** @deprecated Prefer sortHomeFeedChronological */
 export function sortHomeFeedPosts(
   posts: FeedPost[],
-  scoreOf: (p: FeedPost) => number,
+  _scoreOf?: (p: FeedPost) => number,
 ): FeedPost[] {
-  return [...posts].sort((a, b) => {
-    const sb = scoreOf(b);
-    const sa = scoreOf(a);
-    if (sb !== sa) return sb - sa;
-    return (
-      new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-    );
-  });
+  return sortHomeFeedChronological(posts);
 }

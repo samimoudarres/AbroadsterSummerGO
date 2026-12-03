@@ -9,19 +9,38 @@ import {
   View,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  DEFAULT_MAP_LAYER_FILTERS,
+  getSavedMapLayerFilters,
+  normalizeMapLayerFilters,
+  saveMapLayerFilters,
+  toggleMapLayerFilter,
+} from '../../lib/map/layerFilterStorage';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import BottomSheet from '@gorhom/bottom-sheet';
 import AbroadsterMap from './AbroadsterMap';
 import type { MapCamera } from './mapTypes';
 import { LocationPill } from './LocationPill';
-import { MapControls } from './MapControls';
+import {
+  FIND_FRIENDS_EUROPE_CAMERA,
+  MapControls,
+} from './MapControls';
 import { MapDrawer } from './MapDrawer';
 import { PersonDetailSheet } from './PersonDetailSheet';
 import { GroupMembersSheet } from './GroupMembersSheet';
 import { BottomNav } from '../navigation/BottomNav';
 import { ProfileModal } from '../profile/ProfileModal';
-import { chatRepo, initChat, subscribeChat, allowDemoSeedMerge } from '../../lib/chat/repository';
-import type { ChatTrip } from '../../data/chatTypes';
+import { CreateAccountGate } from '../common/CreateAccountGate';
+import {
+  chatRepo,
+  initChat,
+  hydrateCachedMeFromDisk,
+  peekCachedMe,
+  subscribeChat,
+  allowDemoSeedMerge,
+} from '../../lib/chat/repository';
+
+import type { ChatProfile, ChatTrip } from '../../data/chatTypes';
 import { computeVisibleMapData } from '../../data/mapQueries';
 import { getUserById, allUsers } from '../../data/mockMapData';
 import type {
@@ -30,6 +49,7 @@ import type {
   MapListItem,
   MapListPersonItem,
   MapListPlaceItem,
+  MapListProgramItem,
   MapListTripItem,
   MapStyleMode,
   ProgramPin,
@@ -45,7 +65,14 @@ import {
   requestLocationPermission,
   watchDeviceLocation,
 } from '../../lib/location/deviceLocation';
-import { chatProfileToMapUser } from '../../lib/map/chatProfileToMapUser';
+import {
+  chatProfileToMapUser,
+  chatProfileToStudyAbroadMapUser,
+} from '../../lib/map/chatProfileToMapUser';
+import {
+  resolveProfileMapCoords,
+  resolveStudyAbroadMapCoords,
+} from '../../lib/map/resolveProfileCoords';
 import { resolveTripCoords } from '../../lib/tripCoords';
 import { usePhoneTopPad } from '../../lib/layout/safeArea';
 import {
@@ -53,6 +80,8 @@ import {
   chipFromSchoolLabel,
   findFilterChipForLabel,
   getInstitutionByName,
+  programToPin,
+  searchProgramsLocal,
 } from '../../lib/schools/catalog';
 import {
   matchesHomeUniversity,
@@ -62,12 +91,81 @@ import { schoolMapTarget } from '../../lib/schoolMapTarget';
 import { getTripDisplayStatus } from '../../lib/trips/status';
 import { colors, fonts } from '../../constants/theme';
 
+const MAP_CAMERA_KEY = 'abroadster.mapLastCamera';
+
+/** Host / study-abroad city only — never live GPS — for login camera. */
+function hostCityCameraFromProfile(me: ChatProfile): {
+  latitude: number;
+  longitude: number;
+  cityName: string;
+  countryName: string;
+  zoom: number;
+} | null {
+  const resolved = resolveProfileMapCoords({
+    id: me.id,
+    hostCity: me.hostCity,
+    hostCountry: me.hostCountry,
+    studyAbroadProgram: me.studyAbroadProgram,
+    hostLatitude: me.hostLatitude,
+    hostLongitude: me.hostLongitude,
+    liveLatitude: null,
+    liveLongitude: null,
+    isCurrentUser: true,
+  });
+  if (!resolved || resolved.source === 'fallback') return null;
+  const city =
+    (me.hostCity || '').trim() ||
+    resolved.locationLabel.split(',')[0]?.trim() ||
+    '';
+  const country =
+    (me.hostCountry || '').trim() ||
+    resolved.locationLabel.split(',')[1]?.trim() ||
+    '';
+  if (!city) return null;
+  return {
+    latitude: resolved.latitude,
+    longitude: resolved.longitude,
+    cityName: city,
+    countryName: country || '—',
+    zoom: 12.5,
+  };
+}
+
 function friendMatchesChip(u: UserProfile, chip: FilterChip): boolean {
+  if (chip.type === 'city') {
+    const city = (u.hostCity || '').trim().toLowerCase();
+    const label = chip.label.trim().toLowerCase();
+    if (city && (city === label || city.includes(label) || label.includes(city))) {
+      return true;
+    }
+    // Firenze ↔ Florence
+    if (label === 'florence' && (city === 'firenze' || city.includes('firenze'))) {
+      return true;
+    }
+    return matchesStudyProgram(u.studyAbroadProgram || '', chip.label);
+  }
   if (chip.type === 'program') {
     return matchesStudyProgram(u.studyAbroadProgram || '', chip.label);
   }
   return matchesHomeUniversity(u.homeUniversity || '', chip.label);
 }
+
+const GUEST_CITY_CHIPS: FilterChip[] = [
+  {
+    id: 'guest-city-madrid',
+    label: 'Madrid',
+    type: 'city',
+    accent: '#175864',
+    subtitle: 'Study abroad city',
+  },
+  {
+    id: 'guest-city-florence',
+    label: 'Florence',
+    type: 'city',
+    accent: '#C45C26',
+    subtitle: 'Study abroad city',
+  },
+];
 
 const INITIAL_BOUNDS: LatLngBounds = {
   west: 2.25,
@@ -78,6 +176,9 @@ const INITIAL_BOUNDS: LatLngBounds = {
 
 interface MapScreenProps {
   hideBottomNav?: boolean;
+  /** Browse-only map for users who have not created an account yet. */
+  guestMode?: boolean;
+  onGuestCreateAccount?: () => void;
   onMessageUser?: (userId: string) => void;
   onOpenProfile?: (user: UserProfile) => void;
   onCreateTrip?: () => void;
@@ -106,6 +207,8 @@ interface MapScreenProps {
   onMapIntroComplete?: () => void;
   /** Keep Europe-wide camera until post-signup intro finishes. */
   holdWideCamera?: boolean;
+  /** Bump after friend quiz so the map search tip can appear. */
+  searchTipNonce?: number;
 }
 
 function feedFingerprint(feed: ChatTrip[]): string {
@@ -223,6 +326,8 @@ function mergeLiveMeIntoPeople(
 export function MapScreen({
   hideBottomNav = false,
   onMessageUser,
+  guestMode = false,
+  onGuestCreateAccount,
   onOpenProfile,
   onCreateTrip,
   onOpenTrip,
@@ -238,13 +343,25 @@ export function MapScreen({
   mapIntroNonce = 0,
   onMapIntroComplete,
   holdWideCamera = false,
+  searchTipNonce = 0,
 }: MapScreenProps) {
   const sheetRef = useRef<BottomSheet>(null);
   const topInset = usePhoneTopPad(10);
 
   const [styleMode, setStyleMode] = useState<MapStyleMode>('regular');
-  const [layerFilter, setLayerFilter] = useState<MapLayerFilter>('all');
+  const [layerFilters, setLayerFilters] = useState<MapLayerFilter[]>([
+    ...DEFAULT_MAP_LAYER_FILTERS,
+  ]);
   const [showLayerMenu, setShowLayerMenu] = useState(false);
+  const [showFindFriendsMenu, setShowFindFriendsMenu] = useState(false);
+  const [findFriendsSemester, setFindFriendsSemester] = useState<string | null>(
+    null,
+  );
+  const [findFriendsCohort, setFindFriendsCohort] = useState<UserProfile[] | null>(
+    null,
+  );
+  const [showFindFriendsTip, setShowFindFriendsTip] = useState(false);
+  const wasMapActiveForTip = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -256,6 +373,14 @@ export function MapScreen({
           (saved === 'regular' || saved === 'satellite')
         ) {
           setStyleMode(saved);
+        }
+      } catch {
+        // ignore
+      }
+      try {
+        const layers = await getSavedMapLayerFilters();
+        if (!cancelled) {
+          setLayerFilters(layers);
         }
       } catch {
         // ignore
@@ -274,13 +399,39 @@ export function MapScreen({
     });
   }, []);
 
-  const [center, setCenter] = useState({
-    latitude: DEFAULT_CENTER.latitude,
-    longitude: DEFAULT_CENTER.longitude,
+  const applyToggleLayer = useCallback((layer: MapLayerFilter) => {
+    setLayerFilters((prev) => {
+      const next = toggleMapLayerFilter(prev, layer);
+      void saveMapLayerFilters(next);
+      return next;
+    });
+  }, []);
+
+  const [center, setCenter] = useState(() => {
+    const boot = !guestMode
+      ? (() => {
+          const me = peekCachedMe();
+          return me ? hostCityCameraFromProfile(me) : null;
+        })()
+      : null;
+    return {
+      latitude: boot?.latitude ?? DEFAULT_CENTER.latitude,
+      longitude: boot?.longitude ?? DEFAULT_CENTER.longitude,
+    };
   });
   const [bounds, setBounds] = useState<LatLngBounds>(INITIAL_BOUNDS);
-  const [cityName, setCityName] = useState('Paris');
-  const [countryName, setCountryName] = useState('France');
+  const [cityName, setCityName] = useState(() => {
+    if (guestMode) return 'Europe';
+    const me = peekCachedMe();
+    const boot = me ? hostCityCameraFromProfile(me) : null;
+    return boot?.cityName ?? '—';
+  });
+  const [countryName, setCountryName] = useState(() => {
+    if (guestMode) return '';
+    const me = peekCachedMe();
+    const boot = me ? hostCityCameraFromProfile(me) : null;
+    return boot?.countryName ?? '';
+  });
 
   const [selectedFilterIds, setSelectedFilterIds] = useState<string[]>([]);
   /** Default: user's abroad program + home uni; search can add more. */
@@ -294,7 +445,18 @@ export function MapScreen({
     label?: string;
   } | null>(null);
 
-  const [flyTo, setFlyTo] = useState<MapCamera | null>(null);
+  const [flyTo, setFlyTo] = useState<MapCamera | null>(() => {
+    if (guestMode) return null;
+    const me = peekCachedMe();
+    const boot = me ? hostCityCameraFromProfile(me) : null;
+    return boot
+      ? {
+          latitude: boot.latitude,
+          longitude: boot.longitude,
+          zoom: boot.zoom,
+        }
+      : null;
+  });
   /** Live GPS when Exact privacy / permission granted; else host city. */
   const [userLocation, setUserLocation] = useState<{
     latitude: number;
@@ -321,13 +483,31 @@ export function MapScreen({
 
   const [selectedUser, setSelectedUser] = useState<UserProfile | null>(null);
   const [showPersonSheet, setShowPersonSheet] = useState(false);
+  const [guestProfileGateOpen, setGuestProfileGateOpen] = useState(false);
   const [selectedTrip, setSelectedTrip] = useState<TripPin | null>(null);
   const [showGroupSheet, setShowGroupSheet] = useState(false);
   const [profileUser, setProfileUser] = useState<UserProfile | null>(null);
   const [showProfile, setShowProfile] = useState(false);
   const [activeTab, setActiveTab] = useState<'home' | 'messages' | 'trips' | 'map' | 'profile'>('map');
   const [extraTrips, setExtraTrips] = useState<TripPin[]>([]);
+  const [extraPrograms, setExtraPrograms] = useState<ProgramPin[]>([]);
   const [friendIds, setFriendIds] = useState<string[] | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        // Remote customs only (bundled catalog is looked up by name, not loaded as pins).
+        const remote = await chatRepo.listStudyPrograms();
+        if (!cancelled) setExtraPrograms(remote);
+      } catch {
+        if (!cancelled) setExtraPrograms([]);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const [mutualFriendIds, setMutualFriendIds] = useState<string[] | null>(null);
   const [meId, setMeId] = useState<string | null>(null);
   const [friendPeople, setFriendPeople] = useState<UserProfile[]>([]);
@@ -358,24 +538,32 @@ export function MapScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusTarget]);
 
-  // Recenter only (e.g. home-school nav) — does not clear school filters
+  // Recenter only (e.g. opening Map tab / home-school nav) — does not clear school filters
   useEffect(() => {
     if (!recenterNonce) return;
-    const target = userLocationRef.current ?? userLocation;
+    if (holdWideCameraRef.current) return;
+    const target =
+      userLocationRef.current ??
+      deviceGpsRef.current ??
+      hostPinRef.current ??
+      userLocation;
     if (!target) return;
+    didCenterOnMeRef.current = true;
     setFlyTo({ ...target, zoom: 12.5 });
     setCenter(target);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recenterNonce]);
 
-  // Map tab retap → back to friends (no school filter) + account profile pin
+  // Map tab retap → clear school chips + recenter; keep remembered layer filter
   useEffect(() => {
     if (!resetNonce) return;
     setSelectedFilterIds([]);
-    setLayerFilter('all');
     setShowLayerMenu(false);
     setSchoolFilterTotal(null);
     setSchoolFilterCohort(null);
+    void getSavedMapLayerFilters().then((saved) => {
+      setLayerFilters(normalizeMapLayerFilters(saved));
+    });
     const target = userLocationRef.current ?? userLocation;
     if (!target) return;
     setFlyTo({ ...target, zoom: 12.5 });
@@ -404,8 +592,36 @@ export function MapScreen({
         }),
       );
     }
+
+    // Abroad program taps must move the camera — filter alone isn't enough.
+    // (Don't rely on a separate focusTarget race from AppShell.)
+    let flyTimer: ReturnType<typeof setTimeout> | null = null;
+    if (schoolNav.kind === 'abroad') {
+      const target =
+        schoolMapTarget(schoolNav.label) ||
+        (chip ? schoolMapTarget(chip.label) : null);
+      if (target) {
+        const applyFly = () => {
+          setFlyTo({
+            latitude: target.latitude,
+            longitude: target.longitude,
+            zoom: target.zoom ?? 13.2,
+          });
+          setCenter({
+            latitude: target.latitude,
+            longitude: target.longitude,
+          });
+        };
+        // Let the profile close / map tab show before Mapbox animates.
+        flyTimer = setTimeout(applyFly, mapActive ? 40 : 120);
+      }
+    }
+
     const id = setTimeout(() => onConsumedSchoolNav?.(), 0);
-    return () => clearTimeout(id);
+    return () => {
+      clearTimeout(id);
+      if (flyTimer) clearTimeout(flyTimer);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [schoolNav]);
 
@@ -418,7 +634,7 @@ export function MapScreen({
       try {
         await initChat();
         setSelectedFilterIds([]);
-        setLayerFilter('all');
+        setLayerFilters([...DEFAULT_MAP_LAYER_FILTERS]);
         try {
           await chatRepo.updateMySettings({
             onboarding: { first_map_done: true },
@@ -443,7 +659,7 @@ export function MapScreen({
     let zoomTimer: ReturnType<typeof setTimeout> | null = null;
     (async () => {
       setSelectedFilterIds([]);
-      setLayerFilter('all');
+      setLayerFilters([...DEFAULT_MAP_LAYER_FILTERS]);
       sheetRef.current?.snapToIndex(2);
       // Continental Europe so every pin reads at once
       const europe = {
@@ -474,139 +690,230 @@ export function MapScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mapIntroNonce]);
 
+  // Instant camera: restore last known location only when host city isn't known yet.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        if (guestMode) return;
+        const cached = peekCachedMe();
+        if (cached && hostCityCameraFromProfile(cached)) {
+          // Profile city already seeded flyTo/center — don't overlay a stale Paris cam.
+          return;
+        }
+        const raw = await AsyncStorage.getItem(MAP_CAMERA_KEY);
+        if (!raw || cancelled || didCenterOnMeRef.current) return;
+        const saved = JSON.parse(raw) as {
+          latitude?: number;
+          longitude?: number;
+          zoom?: number;
+        };
+        if (
+          typeof saved.latitude !== 'number' ||
+          typeof saved.longitude !== 'number'
+        ) {
+          return;
+        }
+        const next = {
+          latitude: saved.latitude,
+          longitude: saved.longitude,
+        };
+        setCenter(next);
+        if (!holdWideCameraRef.current) {
+          setFlyTo({ ...next, zoom: saved.zoom ?? 12.5 });
+        }
+      } catch {
+        // keep default until profile loads
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [guestMode]);
+
   useEffect(() => {
     let unsub = () => {};
     let lastFp = '';
-    (async () => {
-      await initChat();
-      const loadMeChips = async () => {
-        try {
-          const me = await chatRepo.getMe();
+    let debounceT: ReturnType<typeof setTimeout> | null = null;
+
+    const centerOnMe = (mePin: UserProfile, profile?: ChatProfile | null) => {
+      // Camera opens on host / study-abroad city — not live GPS or Paris default.
+      const fromProfile = profile ? hostCityCameraFromProfile(profile) : null;
+      const home = fromProfile
+        ? { latitude: fromProfile.latitude, longitude: fromProfile.longitude }
+        : { latitude: mePin.latitude, longitude: mePin.longitude };
+      hostPinRef.current = home;
+      const gps = deviceGpsRef.current;
+      if (gps) {
+        userLocationRef.current = gps;
+        setUserLocation(gps);
+      } else if (!userLocationRef.current) {
+        userLocationRef.current = home;
+        setUserLocation(home);
+      }
+      if (fromProfile?.cityName) {
+        setCityName(fromProfile.cityName);
+        setCountryName(fromProfile.countryName);
+      } else if (mePin.hostCity) {
+        setCityName(mePin.hostCity);
+        if (mePin.hostCountry) setCountryName(mePin.hostCountry);
+      }
+      if (!didCenterOnMeRef.current) {
+        didCenterOnMeRef.current = true;
+        setCenter(home);
+        if (holdWideCameraRef.current) {
+          setFlyTo({ latitude: 48.2, longitude: 10.5, zoom: 3.35 });
+        } else {
+          setFlyTo({ ...home, zoom: 12.5 });
+        }
+        void AsyncStorage.setItem(
+          MAP_CAMERA_KEY,
+          JSON.stringify({ ...home, zoom: 12.5 }),
+        ).catch(() => {});
+      }
+    };
+
+    const loadGuestBrowse = async () => {
+      try {
+        setBarChips(GUEST_CITY_CHIPS);
+        defaultChipIdsRef.current = new Set(GUEST_CITY_CHIPS.map((c) => c.id));
+        setSelectedFilterIds([]);
+        setFindFriendsSemester(null);
+        setCenter({
+          latitude: FIND_FRIENDS_EUROPE_CAMERA.latitude,
+          longitude: FIND_FRIENDS_EUROPE_CAMERA.longitude,
+        });
+        setFlyTo({ ...FIND_FRIENDS_EUROPE_CAMERA });
+        setShowFindFriendsTip(true);
+        setShowFindFriendsMenu(false);
+        sheetRef.current?.snapToIndex(0);
+        const profiles = await chatRepo.listGuestMapProfiles();
+        const pins = profiles
+          .map((p) => chatProfileToStudyAbroadMapUser(p, { isFriend: false }))
+          .filter((u): u is UserProfile => Boolean(u));
+        setFriendIds([]);
+        setFriendPeople([]);
+        setRosterPeople(pins);
+        setFindFriendsCohort(pins);
+        // Re-assert Europe overview after pins load (sheet + camera settle).
+        setFlyTo({ ...FIND_FRIENDS_EUROPE_CAMERA });
+        sheetRef.current?.snapToIndex(0);
+      } catch {
+        // guest map still opens; empty roster is ok
+      }
+    };
+
+    const paintMeAndFriends = (
+      me: ChatProfile,
+      friendProfiles: ChatProfile[],
+    ) => {
+      setMeId(me.id);
+      const mePin0 = chatProfileToMapUser(me, {
+        isFriend: true,
+        isCurrentUser: true,
+      });
+      if (mePin0) {
+        const liveMe = pinMeAtDeviceGps(
+          mePin0,
+          deviceGpsRef.current,
+          gpsLabelRef.current,
+        );
+        const byId = new Map<string, UserProfile>();
+        byId.set(me.id, liveMe);
+        for (const p of friendProfiles) {
+          const pin = chatProfileToMapUser(p, {
+            isFriend: true,
+            isCurrentUser: p.id === me.id,
+          });
+          if (pin) byId.set(p.id, pin);
+        }
+        const friends = [...byId.values()].filter(
+          (u) => u.isFriend || u.isCurrentUser,
+        );
+        setFriendIds(friendProfiles.map((p) => p.id));
+        setFriendPeople(friends);
+        setRosterPeople((prev) => {
+          const map = new Map(prev.map((u) => [u.id, u]));
+          for (const u of friends) map.set(u.id, u);
+          return [...map.values()];
+        });
+        centerOnMe(liveMe, me);
+        setBarChips((prev) => {
           const defaults = buildDefaultSchoolChips({
             homeUniversity: me.homeUniversity,
             studyAbroadProgram: me.studyAbroadProgram,
           });
           const defaultIds = new Set(defaults.map((c) => c.id));
-          setBarChips((prev) => {
-            const prevDefaultIds = defaultChipIdsRef.current;
-            const extras = prev.filter(
-              (c) => !prevDefaultIds.has(c.id) && !defaultIds.has(c.id),
-            );
-            defaultChipIdsRef.current = defaultIds;
-            return [...defaults, ...extras];
-          });
-        } catch {
-          // leave bar empty until profile loads
+          const prevDefaultIds = defaultChipIdsRef.current;
+          const extras = prev.filter(
+            (c) => !prevDefaultIds.has(c.id) && !defaultIds.has(c.id),
+          );
+          defaultChipIdsRef.current = defaultIds;
+          return [...defaults, ...extras];
+        });
+      }
+    };
+
+    const loadMeAndFriends = async () => {
+      if (guestMode) {
+        await loadGuestBrowse();
+        return;
+      }
+      try {
+        // Don't await initChat — getMe handles ensure; initChat can run parallel.
+        void initChat();
+        // Instant paint from disk/memory before any network.
+        const diskMe =
+          peekCachedMe() ?? (await hydrateCachedMeFromDisk().catch(() => null));
+        if (diskMe) {
+          const { loadCachedFriends } = await import('../../lib/startupCache');
+          const cachedFriends =
+            (await loadCachedFriends(diskMe.id).catch(() => null)) ?? [];
+          paintMeAndFriends(diskMe, cachedFriends);
         }
-      };
-      const load = async () => {
+
+        const me = peekCachedMe() ?? (await chatRepo.getMe());
+        // One batched friends fetch — skip mutual ids on critical path.
+        const friendProfiles = await chatRepo.listFriendsForUser(me.id);
+        paintMeAndFriends(me, friendProfiles);
+
+        // Mutual + trips later — never block friends drawer.
+        void chatRepo
+          .getMutualFriendIds()
+          .then((m) => setMutualFriendIds(m))
+          .catch(() => {});
+      } catch {
+        // map still works
+      }
+    };
+
+    const loadTrips = async () => {
+      try {
         const feed = await chatRepo.listTripsFeed();
         const fp = feedFingerprint(feed);
         if (fp === lastFp) return;
         lastFp = fp;
         setExtraTrips(await chatTripsToPins(feed));
-      };
-      const loadFriends = async () => {
-        try {
-          const me = await chatRepo.getMe();
-          setMeId(me.id);
-          const [ids, mutualIds] = await Promise.all([
-            chatRepo.getFriendIds(),
-            chatRepo.getMutualFriendIds(),
-          ]);
-          setFriendIds(ids);
-          setMutualFriendIds(mutualIds);
-          const friendSet = new Set(ids);
-          const { chatProfileToMapUser } = await import(
-            '../../lib/map/chatProfileToMapUser'
-          );
+      } catch {
+        // ignore
+      }
+    };
 
-          // Full roster for "students nearby"; friends = people YOU added
-          let roster: UserProfile[] = [];
-          try {
-            const profiles = await chatRepo.listProfiles();
-            roster = profiles
-              .map((p) =>
-                chatProfileToMapUser(p, {
-                  isFriend: friendSet.has(p.id) || p.id === me.id,
-                  isCurrentUser: p.id === me.id,
-                }),
-              )
-              .filter(Boolean) as UserProfile[];
-          } catch {
-            roster = [];
-          }
-
-          const byId = new Map(roster.map((u) => [u.id, u]));
-          if (!byId.has(me.id)) {
-            const mePin = chatProfileToMapUser(me, {
-              isFriend: true,
-              isCurrentUser: true,
-            });
-            if (mePin) byId.set(me.id, mePin);
-          }
-
-          const mePin = byId.get(me.id);
-          if (mePin) {
-            const gps = deviceGpsRef.current;
-            const liveMe = pinMeAtDeviceGps(mePin, gps, gpsLabelRef.current);
-            byId.set(me.id, liveMe);
-            const home = {
-              latitude: mePin.latitude,
-              longitude: mePin.longitude,
-            };
-            hostPinRef.current = home;
-            if (gps) {
-              userLocationRef.current = gps;
-              setUserLocation(gps);
-            } else if (!userLocationRef.current) {
-              userLocationRef.current = home;
-              setUserLocation(home);
-            }
-            // First open: stay wide until post-signup map intro runs
-            if (!didCenterOnMeRef.current) {
-              didCenterOnMeRef.current = true;
-              const start = gps ?? home;
-              setCenter(start);
-              if (holdWideCameraRef.current) {
-                setFlyTo({
-                  latitude: 48.2,
-                  longitude: 10.5,
-                  zoom: 3.35,
-                });
-              } else {
-                setFlyTo({ ...start, zoom: 12.5 });
-              }
-            }
-          }
-
-          await Promise.all(
-            ids.map(async (id) => {
-              if (byId.has(id)) return;
-              const p = await chatRepo.getProfile(id);
-              if (!p) return;
-              const pin = chatProfileToMapUser(p, { isFriend: true });
-              if (pin) byId.set(id, pin);
-            }),
-          );
-          const people = [...byId.values()];
-          setRosterPeople(people);
-          setFriendPeople(people.filter((u) => u.isFriend || u.isCurrentUser));
-        } catch {
-          // map still works with seed friends
-        }
-      };
-      await loadMeChips();
-      await load();
-      await loadFriends();
-      unsub = subscribeChat(() => {
-        void loadMeChips();
-        void load();
-        void loadFriends();
-      });
-    })();
-    return () => unsub();
-  }, []);
+    void loadMeAndFriends();
+    if (!guestMode) void loadTrips();
+    unsub = subscribeChat(() => {
+      if (guestMode) return;
+      if (debounceT) clearTimeout(debounceT);
+      debounceT = setTimeout(() => {
+        void loadMeAndFriends();
+        void loadTrips();
+      }, 900);
+    });
+    return () => {
+      if (debounceT) clearTimeout(debounceT);
+      unsub?.();
+    };
+  }, [guestMode]);
 
   // Unified search: local people instantly, then places + remote users
   useEffect(() => {
@@ -659,41 +966,47 @@ export function MapScreen({
         const seen = new Set(localHits.map((u) => u.id));
         for (const hit of users) {
           if (seen.has(hit.id) || hit.id === 'user-me') continue;
+          const isFriend = (mutualFriendIds ?? friendIds ?? []).includes(hit.id);
           const fromRoster = rosterPeople.find((u) => u.id === hit.id);
           const fromFriends = friendPeople.find((u) => u.id === hit.id);
-          const local =
-            fromRoster ??
-            fromFriends ??
-            getUserById(hit.id) ??
-            allUsers.find(
-              (u) =>
-                u.fullName.toLowerCase() === hit.fullName.toLowerCase() ||
-                (u.firstName.toLowerCase() === hit.firstName.toLowerCase() &&
-                  u.lastName.toLowerCase() === hit.lastName.toLowerCase()),
-            ) ??
-            chatProfileToMapUser(hit, {
-              isFriend: (mutualFriendIds ?? friendIds ?? []).includes(hit.id),
-            });
-          // Always include search hits so every real user is findable.
-          // Prefer resolved map coords; fall back to a soft Europe pin.
-          let pin = local;
-          if (!pin) {
+          // Friends: exact / live pin. Non-friends: study-abroad city only (privacy).
+          let pin =
+            (isFriend
+              ? fromFriends ??
+                fromRoster ??
+                getUserById(hit.id) ??
+                allUsers.find(
+                  (u) =>
+                    u.fullName.toLowerCase() === hit.fullName.toLowerCase() ||
+                    (u.firstName.toLowerCase() ===
+                      hit.firstName.toLowerCase() &&
+                      u.lastName.toLowerCase() === hit.lastName.toLowerCase()),
+                ) ??
+                chatProfileToMapUser(hit, { isFriend: true })
+              : chatProfileToStudyAbroadMapUser(hit, { isFriend: false })) ??
+            null;
+          if (!pin && !isFriend) {
+            // City pin failed (no host city) — still list them at city privacy, never GPS.
             pin = chatProfileToMapUser(
-              { ...hit, locationPrivacy: 'city' },
-              {
-                isFriend: (mutualFriendIds ?? friendIds ?? []).includes(hit.id),
-              },
+              { ...hit, locationPrivacy: 'city', liveLatitude: null, liveLongitude: null },
+              { isFriend: false },
             );
           }
           if (!pin) continue;
-          const located = resolveMapLocation(pin);
+          const located = isFriend ? resolveMapLocation(pin) : null;
           seen.add(pin.id);
           mapVisible.push({
             ...pin,
             latitude: located?.latitude ?? pin.latitude,
             longitude: located?.longitude ?? pin.longitude,
             locationLabel:
-              located?.locationLabel || pin.locationLabel || pin.hostCity || 'Abroad',
+              located?.locationLabel ||
+              pin.locationLabel ||
+              pin.hostCity ||
+              'Study abroad',
+            locationPrivacy: isFriend
+              ? pin.locationPrivacy
+              : ('city' as const),
           });
         }
         setRemotePeople(mapVisible);
@@ -718,6 +1031,10 @@ export function MapScreen({
   // When embedded in AppShell, profile is owned by the shell
   const openProfile = (user: UserProfile | null) => {
     if (!user) return;
+    if (guestMode) {
+      setGuestProfileGateOpen(true);
+      return;
+    }
     if (onOpenProfile) {
       onOpenProfile(user);
       return;
@@ -764,7 +1081,7 @@ export function MapScreen({
         return [chip, ...prev];
       });
       setSelectedFilterIds([chip.id]);
-      if (chip.type === 'program') {
+      if (chip.type === 'program' || chip.type === 'city') {
         const target = schoolMapTarget(chip.label);
         if (target) {
           setFlyTo(target);
@@ -778,12 +1095,21 @@ export function MapScreen({
   // When a school/program chip is selected: load ALL students at that school
   // from the backend (not friends-only) and show the accurate total up top.
   useEffect(() => {
-    if (selectedFilters.length === 0) {
+    if (guestMode || selectedFilters.length === 0) {
+      if (!guestMode) {
+        setSchoolFilterTotal(null);
+        setSchoolFilterCohort(null);
+      }
+      return;
+    }
+    const chip = selectedFilters[0];
+    // City pills (guest Madrid/Florence) filter client-side in find-friends mode.
+    if (chip.type === 'city') {
       setSchoolFilterTotal(null);
       setSchoolFilterCohort(null);
       return;
     }
-    const chip = selectedFilters[0];
+    const schoolKind = chip.type;
     let cancelled = false;
     (async () => {
       try {
@@ -791,7 +1117,7 @@ export function MapScreen({
         const ids = friendIds ?? (await chatRepo.getFriendIds());
         const friendSet = new Set(ids);
         const { profiles, total } = await chatRepo.listStudentsAtSchool({
-          kind: chip.type,
+          kind: schoolKind,
           label: chip.label,
         });
         if (cancelled) return;
@@ -891,7 +1217,110 @@ export function MapScreen({
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedFilters, friendIds]);
+  }, [selectedFilters, friendIds, guestMode]);
+
+  // Find friends tip: first 2 times the map tab is opened/reopened
+  useEffect(() => {
+    let cancelled = false;
+    if (!mapActive) {
+      wasMapActiveForTip.current = false;
+      if (!guestMode) setShowFindFriendsTip(false);
+      return;
+    }
+    if (guestMode) {
+      setShowFindFriendsTip(true);
+      wasMapActiveForTip.current = true;
+      return;
+    }
+    const entered = !wasMapActiveForTip.current;
+    wasMapActiveForTip.current = true;
+    if (!entered) return;
+    void (async () => {
+      try {
+        const {
+          getMapFindFriendsTipViews,
+          bumpMapFindFriendsTipViews,
+        } = await import('../../lib/map/findFriendsTipStorage');
+        const views = await getMapFindFriendsTipViews();
+        if (views >= 2) {
+          if (!cancelled) setShowFindFriendsTip(false);
+          return;
+        }
+        const next = await bumpMapFindFriendsTipViews();
+        if (!cancelled) setShowFindFriendsTip(next <= 2);
+      } catch {
+        if (!cancelled) setShowFindFriendsTip(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [mapActive, guestMode]);
+
+  // Guest browse: keep everyone pinned at study-abroad cities (no semester required).
+  useEffect(() => {
+    if (!guestMode) return;
+    let cancelled = false;
+    void (async () => {
+      const { semesterMatchesFilter } = await import('../../lib/semesters');
+      if (cancelled) return;
+      if (!findFriendsSemester) {
+        setFindFriendsCohort(rosterPeople);
+        return;
+      }
+      setFindFriendsCohort(
+        rosterPeople.filter((u) =>
+          semesterMatchesFilter(u.semester, findFriendsSemester),
+        ),
+      );
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [guestMode, findFriendsSemester, rosterPeople]);
+
+  // Load Find friends semester cohort (study-abroad city pins, everyone)
+  useEffect(() => {
+    let cancelled = false;
+    if (guestMode) return;
+    if (!findFriendsSemester) {
+      setFindFriendsCohort(null);
+      return;
+    }
+    void (async () => {
+      try {
+        await initChat();
+        const profiles = await chatRepo.listFindFriendsBySemester(
+          findFriendsSemester,
+        );
+        if (cancelled) return;
+        const friendSet = new Set(friendIds ?? []);
+        const pins = profiles
+          .map((p) => {
+            const isFriend = friendSet.has(p.id);
+            // Friends may see live/exact location; everyone else is city-only.
+            if (isFriend) {
+              const existing =
+                friendPeople.find((u) => u.id === p.id) ||
+                rosterPeople.find((u) => u.id === p.id);
+              if (existing) return { ...existing, isFriend: true };
+              return chatProfileToMapUser(p, { isFriend: true });
+            }
+            return chatProfileToStudyAbroadMapUser(p, { isFriend: false });
+          })
+          .filter(Boolean) as UserProfile[];
+        setFindFriendsCohort(pins);
+        setFlyTo({ ...FIND_FRIENDS_EUROPE_CAMERA });
+        // Keep the sheet collapsed so the Europe overview stays fully visible.
+        sheetRef.current?.snapToIndex(0);
+      } catch {
+        if (!cancelled) setFindFriendsCohort([]);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [findFriendsSemester, friendIds, friendPeople, rosterPeople]);
 
   const visible = useMemo(
     () =>
@@ -901,26 +1330,32 @@ export function MapScreen({
         bounds,
         cityName,
         countryName,
-        layerFilter,
-        selectedFilters,
-        searchQuery,
-        extraTrips,
+        layerFilters,
+        selectedFilters:
+          findFriendsSemester && !guestMode ? [] : selectedFilters,
+        searchQuery: guestMode ? '' : searchQuery,
+        extraTrips: findFriendsSemester || guestMode ? [] : extraTrips,
+        extraPrograms,
         // School filter: ONLY the verified cohort for that school (not the full roster)
+        // Find friends / guest: study-abroad city pins
         extraPeople:
-          selectedFilters.length > 0
-            ? mergeLiveMeIntoPeople(
-                schoolFilterCohort ?? [],
-                rosterPeople.find((u) => u.isCurrentUser) ||
-                  friendPeople.find((u) => u.isCurrentUser),
-                deviceGpsRef.current,
-                gpsLabelRef.current,
-              )
-            : rosterPeople.length > 0
-              ? rosterPeople
-              : friendPeople,
+          guestMode || findFriendsSemester
+            ? findFriendsCohort ?? []
+            : selectedFilters.length > 0
+              ? mergeLiveMeIntoPeople(
+                  schoolFilterCohort ?? [],
+                  rosterPeople.find((u) => u.isCurrentUser) ||
+                    friendPeople.find((u) => u.isCurrentUser),
+                  deviceGpsRef.current,
+                  gpsLabelRef.current,
+                )
+              : rosterPeople.length > 0
+                ? rosterPeople
+                : friendPeople,
         friendIds: friendIds ?? undefined,
         mutualFriendIds: mutualFriendIds ?? undefined,
         currentUserId: meId ?? undefined,
+        findFriendsMode: guestMode || Boolean(findFriendsSemester),
       }),
     [
       center.latitude,
@@ -928,16 +1363,20 @@ export function MapScreen({
       bounds,
       cityName,
       countryName,
-      layerFilter,
+      layerFilters,
       selectedFilters,
       searchQuery,
       extraTrips,
+      extraPrograms,
       rosterPeople,
       friendPeople,
       friendIds,
       mutualFriendIds,
       meId,
       schoolFilterCohort,
+      findFriendsSemester,
+      findFriendsCohort,
+      guestMode,
     ],
   );
 
@@ -961,15 +1400,13 @@ export function MapScreen({
     };
   }, [center.latitude, center.longitude]);
 
-  // Center on this account's profile pin from the backend (host city / program).
-  // When Exact privacy + GPS permission, continuous watch updates the me pin.
+  // GPS watch only — camera/me pin are already handled by the fast boot effect.
   useEffect(() => {
     let cancelled = false;
     let sub: { remove: () => void } | null = null;
     (async () => {
       try {
-        await initChat();
-        const me = await chatRepo.getMe();
+        const me = peekCachedMe() ?? (await chatRepo.getMe());
         if (cancelled) return;
         const mePin = chatProfileToMapUser(me, {
           isFriend: true,
@@ -977,10 +1414,13 @@ export function MapScreen({
         });
         if (!mePin || cancelled) return;
 
-        const home = {
-          latitude: mePin.latitude,
-          longitude: mePin.longitude,
-        };
+        const hostCam = hostCityCameraFromProfile(me);
+        const home = hostCam
+          ? { latitude: hostCam.latitude, longitude: hostCam.longitude }
+          : {
+              latitude: mePin.latitude,
+              longitude: mePin.longitude,
+            };
         hostPinRef.current = home;
         if (!deviceGpsRef.current && !userLocationRef.current) {
           userLocationRef.current = home;
@@ -988,29 +1428,24 @@ export function MapScreen({
         }
         locationPrivacyRef.current = mePin.locationPrivacy ?? 'city';
 
+        // Only recenter here if boot hasn't already (e.g. cache miss race).
         if (!didCenterOnMeRef.current && !deviceGpsRef.current) {
           didCenterOnMeRef.current = true;
           setCenter(home);
+          if (hostCam?.cityName) {
+            setCityName(hostCam.cityName);
+            setCountryName(hostCam.countryName);
+          }
           if (holdWideCameraRef.current) {
             setFlyTo({ latitude: 48.2, longitude: 10.5, zoom: 3.35 });
           } else {
             setFlyTo({ ...home, zoom: 12.5 });
           }
+          void AsyncStorage.setItem(
+            MAP_CAMERA_KEY,
+            JSON.stringify({ ...home, zoom: 12.5 }),
+          ).catch(() => {});
         }
-
-        const seedMe = pinMeAtDeviceGps(
-          mePin,
-          locationPrivacyRef.current === 'exact' ? deviceGpsRef.current : null,
-          gpsLabelRef.current,
-        );
-        setRosterPeople((prev) => {
-          const others = prev.filter((u) => u.id !== me.id);
-          return [seedMe, ...others];
-        });
-        setFriendPeople((prev) => {
-          const others = prev.filter((u) => u.id !== me.id);
-          return [seedMe, ...others];
-        });
 
         const granted = await requestLocationPermission();
         if (cancelled || !granted) return;
@@ -1044,14 +1479,19 @@ export function MapScreen({
             latitude: firstFix.latitude,
             longitude: firstFix.longitude,
           });
-          if (!didCenterOnMeRef.current) {
+          // Keep login camera on host city; GPS updates the pin / recenter control only.
+          if (!holdWideCameraRef.current && !didCenterOnMeRef.current) {
             didCenterOnMeRef.current = true;
             setCenter(firstFix);
-            if (holdWideCameraRef.current) {
-              setFlyTo({ latitude: 48.2, longitude: 10.5, zoom: 3.35 });
-            } else {
-              setFlyTo({ ...firstFix, zoom: 12.5 });
-            }
+            setFlyTo({ ...firstFix, zoom: 12.5 });
+            void AsyncStorage.setItem(
+              MAP_CAMERA_KEY,
+              JSON.stringify({
+                latitude: firstFix.latitude,
+                longitude: firstFix.longitude,
+                zoom: 12.5,
+              }),
+            ).catch(() => {});
           }
         }
 
@@ -1135,7 +1575,7 @@ export function MapScreen({
         setSchoolFilterCohort(null);
         return [];
       }
-      if (chip.type === 'program') {
+      if (chip.type === 'program' || chip.type === 'city') {
         const target = schoolMapTarget(chip.label);
         if (target) {
           setFlyTo(target);
@@ -1146,26 +1586,72 @@ export function MapScreen({
     });
   }, []);
 
-  const openUser = useCallback((user: UserProfile) => {
-    setSearchPin(null);
-    setSelectedUser(user);
-    setShowPersonSheet(true);
-    // Keep this person on the map even if friends-only / viewport filters
-    // would otherwise hide their pin after we fly to them.
-    setRosterPeople((prev) => {
-      if (prev.some((u) => u.id === user.id)) return prev;
-      return [user, ...prev];
-    });
-    setCenter({
-      latitude: user.latitude,
-      longitude: user.longitude,
-    });
-    setFlyTo({
-      latitude: user.latitude,
-      longitude: user.longitude,
-      zoom: 13.8,
-    });
-  }, []);
+  const openUser = useCallback(
+    (user: UserProfile) => {
+      if (guestMode) {
+        setGuestProfileGateOpen(true);
+        return;
+      }
+      const isFriend =
+        user.isFriend === true ||
+        (mutualFriendIds ?? friendIds ?? []).includes(user.id);
+      // Non-friends: city-level pin only — never fly to exact GPS / street coords.
+      let flyUser = user;
+      if (!isFriend) {
+        const cityPin = resolveStudyAbroadMapCoords(
+          {
+            id: user.id,
+            hostCity: user.hostCity,
+            hostCountry: user.hostCountry,
+            studyAbroadProgram: user.studyAbroadProgram,
+            hostLatitude: null,
+            hostLongitude: null,
+            isCurrentUser: false,
+          },
+          { scatterKm: 1.6 },
+        );
+        if (cityPin) {
+          flyUser = {
+            ...user,
+            latitude: cityPin.latitude,
+            longitude: cityPin.longitude,
+            locationLabel: cityPin.locationLabel,
+            liveLatitude: null,
+            liveLongitude: null,
+            isFriend: false,
+            locationPrivacy: 'city',
+          };
+        } else {
+          flyUser = {
+            ...user,
+            liveLatitude: null,
+            liveLongitude: null,
+            isFriend: false,
+            locationPrivacy: 'city',
+          };
+        }
+      }
+      setSearchPin(null);
+      setSelectedUser(flyUser);
+      setShowPersonSheet(true);
+      // Keep this person on the map even if friends-only / viewport filters
+      // would otherwise hide their pin after we fly to them.
+      setRosterPeople((prev) => {
+        if (prev.some((u) => u.id === flyUser.id)) return prev;
+        return [flyUser, ...prev];
+      });
+      setCenter({
+        latitude: flyUser.latitude,
+        longitude: flyUser.longitude,
+      });
+      setFlyTo({
+        latitude: flyUser.latitude,
+        longitude: flyUser.longitude,
+        zoom: isFriend ? 13.8 : 11.2,
+      });
+    },
+    [guestMode, friendIds, mutualFriendIds],
+  );
 
   const openTrip = useCallback(
     async (trip: TripPin) => {
@@ -1299,7 +1785,30 @@ export function MapScreen({
       longitude: p.longitude,
     }));
 
-    // People → Places → (schools/trips already in base after people)
+    const q = searchQuery.trim().toLowerCase();
+    const programHits: MapListProgramItem[] = [];
+    if (q.length >= 2 && selectedFilters.length === 0) {
+      const seen = new Set(
+        base.filter((i) => i.kind === 'program').map((i) => i.id),
+      );
+      for (const cat of searchProgramsLocal(q, 12)) {
+        const p = programToPin(cat);
+        if (seen.has(p.id)) continue;
+        seen.add(p.id);
+        programHits.push({ kind: 'program', id: p.id, program: p });
+      }
+      for (const p of extraPrograms) {
+        if (programHits.length >= 12) break;
+        if (seen.has(p.id)) continue;
+        const hay =
+          `${p.name} ${p.shortName || ''} ${p.city || ''}`.toLowerCase();
+        if (!hay.includes(q)) continue;
+        seen.add(p.id);
+        programHits.push({ kind: 'program', id: p.id, program: p });
+      }
+    }
+
+    // People → Programs → Places → (schools/trips already in base after people)
     const peopleFirst = [
       ...extraPeople,
       ...base.filter((i) => i.kind === 'person' || i.kind === 'trip'),
@@ -1307,8 +1816,15 @@ export function MapScreen({
     const rest = base.filter(
       (i) => i.kind !== 'person' && i.kind !== 'trip',
     );
-    return [...peopleFirst, ...placeItems, ...rest];
-  }, [placeHits, remotePeople, visible.listItems, selectedFilters.length]);
+    return [...peopleFirst, ...programHits, ...placeItems, ...rest];
+  }, [
+    placeHits,
+    remotePeople,
+    visible.listItems,
+    selectedFilters.length,
+    searchQuery,
+    extraPrograms,
+  ]);
 
   return (
     <GestureHandlerRootView style={styles.root}>
@@ -1339,33 +1855,56 @@ export function MapScreen({
               zoom: 14.2,
             });
             sheetRef.current?.snapToIndex(2);
-            if (payload.people[0]) {
+            if (!guestMode && payload.people[0]) {
               setSelectedUser(payload.people[0]);
             }
           }}
           flyTo={flyTo}
-          userLocation={userLocation}
+          userLocation={guestMode ? null : userLocation}
           searchPin={searchPin}
           mapActive={mapActive}
-          selectedPersonId={selectedUser?.id ?? null}
-          onMapPress={() => Keyboard.dismiss()}
+          selectedPersonId={guestMode ? null : selectedUser?.id ?? null}
+          onMapPress={() => {
+            Keyboard.dismiss();
+            setShowLayerMenu(false);
+            setShowFindFriendsMenu(false);
+            setShowFindFriendsTip(false);
+          }}
+          looseClustering={guestMode || Boolean(findFriendsSemester)}
         />
 
         <View style={[styles.topOverlay, { top: topInset }]} pointerEvents="box-none">
           <LocationPill
             cityName={cityName}
             countryName={countryName}
-            studentsNearby={visible.stats.studentsNearby}
-            friendsStudyingHere={visible.stats.friendsStudyingHere}
+            studentsNearby={
+              guestMode || findFriendsSemester
+                ? visible.listItems.filter((i) => i.kind === 'person').length
+                : visible.stats.studentsNearby
+            }
+            friendsStudyingHere={guestMode ? 0 : visible.stats.friendsStudyingHere}
             schoolFilter={
-              selectedFilters.length > 0
+              guestMode
                 ? {
-                    label: selectedFilters[0].label,
-                    totalStudents:
-                      schoolFilterTotal ?? visible.stats.studentsNearby,
+                    label: selectedFilters[0]?.label || 'Abroadster',
+                    // Guest-only social proof; live counts resume after signup.
+                    totalStudents: 732,
                     scope: 'program',
                   }
-                : null
+                : findFriendsSemester
+                  ? {
+                      label: findFriendsSemester,
+                      totalStudents: findFriendsCohort?.length ?? 0,
+                      scope: 'program',
+                    }
+                  : selectedFilters.length > 0
+                    ? {
+                        label: selectedFilters[0].label,
+                        totalStudents:
+                          schoolFilterTotal ?? visible.stats.studentsNearby,
+                        scope: 'program',
+                      }
+                    : null
             }
             onPress={() => {
               setSearchFocusNonce((n) => n + 1);
@@ -1388,22 +1927,58 @@ export function MapScreen({
         <MapControls
           topInset={topInset}
           styleMode={styleMode}
-          layerFilter={layerFilter}
+          layerFilters={layerFilters}
           showLayerMenu={showLayerMenu}
+          showFindFriendsMenu={showFindFriendsMenu}
+          findFriendsSemester={findFriendsSemester}
+          showFindFriendsTip={showFindFriendsTip}
           onToggleStyle={toggleStyleMode}
-          onToggleLayerMenu={() => setShowLayerMenu((v) => !v)}
-          onSelectLayer={(layer) => {
-            setLayerFilter(layer);
+          onToggleLayerMenu={() => {
+            setShowFindFriendsMenu(false);
+            setShowLayerMenu((v) => !v);
+          }}
+          onToggleFindFriendsMenu={() => {
             setShowLayerMenu(false);
-            // "All pins" = friends view (clear school/program drawer filters)
-            if (layer === 'all') {
+            setShowFindFriendsMenu((v) => !v);
+          }}
+          onToggleLayer={(layer) => {
+            applyToggleLayer(layer);
+            setFindFriendsSemester(null);
+            setFindFriendsCohort(null);
+            // Keep the menu open so multiple filters can be toggled.
+            setShowFindFriendsMenu(false);
+          }}
+          onSelectFindFriendsSemester={(semester) => {
+            setFindFriendsSemester(semester);
+            setShowFindFriendsMenu(false);
+            setShowFindFriendsTip(false);
+            if (semester) {
               setSelectedFilterIds([]);
               setSchoolFilterTotal(null);
               setSchoolFilterCohort(null);
+              // Temporary while Find friends is on — don't overwrite saved layers.
+              setLayerFilters([...DEFAULT_MAP_LAYER_FILTERS]);
+              setShowLayerMenu(false);
+            } else {
+              // Leaving Find friends → restore the user's remembered map filters.
+              void getSavedMapLayerFilters().then((saved) => {
+                setLayerFilters(normalizeMapLayerFilters(saved));
+              });
             }
+          }}
+          onDismissFindFriendsTip={() => setShowFindFriendsTip(false)}
+          onDismissMenus={() => {
+            Keyboard.dismiss();
+            setShowLayerMenu(false);
+            setShowFindFriendsMenu(false);
+            setShowFindFriendsTip(false);
           }}
           onRecenter={flyToMyAccountPin}
           onCreateTrip={() => {
+            if (guestMode) {
+              onGuestCreateAccount?.();
+              return;
+            }
             if (onCreateTrip) onCreateTrip();
             else
               Alert.alert(
@@ -1420,11 +1995,18 @@ export function MapScreen({
           selectedFilterIds={selectedFilterIds}
           searchQuery={searchQuery}
           searchFocusNonce={searchFocusNonce}
+          mapActive={mapActive}
+          searchTipNonce={searchTipNonce}
+          guestMode={guestMode}
+          initialSnapIndex={guestMode ? 0 : 1}
+          onGuestCreateAccount={onGuestCreateAccount}
           onSearchChange={(q) => {
             setSearchQuery(q);
             if (!q.trim()) setSearchPin(null);
           }}
           onSearchSubmit={(q) => {
+            // Guests may type; drawer shows create-account lock instead of results.
+            if (guestMode) return;
             const needle = q.trim();
             if (needle.length < 2) return;
             // Prefer home-university when the text is a known US school
@@ -1451,11 +2033,15 @@ export function MapScreen({
               sheetRef.current?.snapToIndex(2);
             }
           }}
-          filterActive={selectedFilterIds.length > 0}
+          filterActive={
+            selectedFilterIds.length > 0 || Boolean(findFriendsSemester)
+          }
           filterEmptyLabel={
-            selectedFilters[0]
-              ? `No Abroadster students at ${selectedFilters[0].label} yet`
-              : undefined
+            findFriendsSemester
+              ? `No students for ${findFriendsSemester} in this map area`
+              : selectedFilters[0]
+                ? `No Abroadster students at ${selectedFilters[0].label} yet`
+                : undefined
           }
           onPersonPress={(item) => openUser(item.user)}
           onTripPress={(item) => {
@@ -1536,6 +2122,17 @@ export function MapScreen({
           }}
         />
       ) : null}
+
+      <CreateAccountGate
+        visible={guestMode && guestProfileGateOpen}
+        title="Create an account to see profiles"
+        body="Join Abroadster to open full profiles, message classmates, and add friends."
+        onCreateAccount={() => {
+          setGuestProfileGateOpen(false);
+          onGuestCreateAccount?.();
+        }}
+        onDismiss={() => setGuestProfileGateOpen(false)}
+      />
     </GestureHandlerRootView>
   );
 }

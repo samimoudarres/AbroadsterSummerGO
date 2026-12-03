@@ -37,6 +37,26 @@ yarn-error.*
 # seed caches
 data/catalog/_hipo_cache.json
 
+# local feed seed photos (keep README / examples)
+seed-feed/**/*.jpg
+seed-feed/**/*.jpeg
+seed-feed/**/*.png
+seed-feed/**/*.webp
+seed-feed/**/*.heic
+seed-feed/**/*.heif
+seed-feed/**/meta.json
+!seed-feed/_example/**/meta.json
+
+# local trip album seed photos
+seed-albums/**/*.jpg
+seed-albums/**/*.jpeg
+seed-albums/**/*.png
+seed-albums/**/*.webp
+seed-albums/**/*.heic
+seed-albums/**/*.heif
+seed-albums/**/meta.json
+
+
 # typescript
 *.tsbuildinfo
 
@@ -45,6 +65,9 @@ data/catalog/_hipo_cache.json
 /android
 
 .tmp/
+.tmp-*
+eas-build-*.log
+eas-build-*.json
 supabase/.temp/
 
 secrets/

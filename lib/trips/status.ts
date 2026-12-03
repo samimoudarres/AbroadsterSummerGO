@@ -69,6 +69,7 @@ export function canRequestTripJoin(
   opts: { isMember?: boolean; isInvited?: boolean } = {},
 ): boolean {
   if (!trip) return false;
+  if (trip.status === 'tentative') return false;
   if (opts.isMember || opts.isInvited) return false;
   if (!trip.openToJoin) return false;
   if (trip.myJoinStatus === 'accepted') return false;

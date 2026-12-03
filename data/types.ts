@@ -2,10 +2,14 @@ export type PinStatus = 'here' | 'upcoming' | 'planning' | 'past';
 export type LocationPrivacy = 'exact' | 'city' | 'hidden';
 
 export type MapLayerFilter =
-  | 'all'
   | 'here'
+  | 'trips'
+  /** @deprecated Prefer `trips` (upcoming + planning). Still accepted when loading saved filters. */
   | 'upcoming'
   | 'planning'
+  /** @deprecated Removed from UI — program pins are automatic (you + friends). */
+  | 'all'
+  /** @deprecated Removed from UI — program pins are automatic (you + friends). */
   | 'programs';
 
 export type MapStyleMode = 'regular' | 'satellite';
@@ -108,7 +112,7 @@ export interface ProgramPin {
 export interface FilterChip {
   id: string;
   label: string;
-  type: 'program' | 'university';
+  type: 'program' | 'university' | 'city';
   accent: string;
   subtitle?: string;
   logo?: ImageSource;

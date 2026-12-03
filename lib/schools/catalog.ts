@@ -19,6 +19,9 @@ export type CatalogInstitution = {
   source?: string;
   search_name?: string;
   id?: string;
+  /** Precomputed campus pin (Explorer Score + map). */
+  latitude?: number | null;
+  longitude?: number | null;
 };
 
 export type CatalogProgram = {
@@ -47,6 +50,31 @@ export type SchoolVisual = {
 
 const institutions = institutionsJson as CatalogInstitution[];
 const catalogPrograms = programsJson as CatalogProgram[];
+
+/** O(1) program lookups — avoid scanning the full catalog on every map pan. */
+const programsByName = new Map<string, CatalogProgram>();
+const programsByShortName = new Map<string, CatalogProgram>();
+const programsByCity = new Map<string, CatalogProgram>();
+const programLookupCache = new Map<string, CatalogProgram | null>();
+
+for (const p of catalogPrograms) {
+  const nameKey = p.name.trim().toLowerCase();
+  const shortKey = p.short_name.trim().toLowerCase();
+  if (nameKey && !programsByName.has(nameKey)) programsByName.set(nameKey, p);
+  if (shortKey && !programsByShortName.has(shortKey)) {
+    programsByShortName.set(shortKey, p);
+  }
+  const cityKey = (p.city || '').trim().toLowerCase();
+  if (cityKey && !programsByCity.has(cityKey)) programsByCity.set(cityKey, p);
+}
+
+/** Common shorthand → catalog program names. */
+const PROGRAM_NAME_ALIASES: Record<string, string> = {
+  sas: 'Semester at Sea',
+  'semester at sea': 'Semester at Sea',
+  'institute for shipboard education': 'Semester at Sea',
+  'ise semester at sea': 'Semester at Sea',
+};
 
 /** Short demo / UI labels → Hipo catalog institution names. */
 const INSTITUTION_NAME_ALIASES: Record<string, string> = {
@@ -171,17 +199,64 @@ export function getInstitutionByName(name: string): CatalogInstitution | null {
 export function getProgramByName(name: string): CatalogProgram | null {
   const q = name.trim();
   if (!q) return null;
-  const exact = catalogPrograms.find(
-    (p) =>
-      p.name.toLowerCase() === q.toLowerCase() ||
-      p.short_name.toLowerCase() === q.toLowerCase(),
-  );
-  if (exact) return exact;
-  return (
+  const key = q.toLowerCase();
+  if (programLookupCache.has(key)) return programLookupCache.get(key)!;
+
+  const aliased = PROGRAM_NAME_ALIASES[key];
+  const lookupKey = (aliased || q).toLowerCase();
+
+  const exact =
+    programsByName.get(lookupKey) ||
+    programsByShortName.get(lookupKey) ||
+    programsByName.get(key) ||
+    programsByShortName.get(key) ||
+    null;
+  if (exact) {
+    programLookupCache.set(key, exact);
+    return exact;
+  }
+
+  // Fuzzy fallback (rare) — still cache so map pans stay cheap.
+  const fuzzy =
     catalogPrograms.find(
-      (p) => nameMatch(p.name, q) || nameMatch(p.short_name, q),
-    ) ?? null
-  );
+      (p) =>
+        nameMatch(p.name, aliased || q) ||
+        nameMatch(p.short_name, aliased || q) ||
+        nameMatch(p.name, q) ||
+        nameMatch(p.short_name, q),
+    ) ?? null;
+  programLookupCache.set(key, fuzzy);
+  return fuzzy;
+}
+
+/** First catalog program in a city (for host-city coordinate fallback). */
+export function getProgramByCity(city: string): CatalogProgram | null {
+  const q = city.trim().toLowerCase();
+  if (!q) return null;
+  const exact = programsByCity.get(q);
+  if (exact) return exact;
+  for (const [cityKey, p] of programsByCity) {
+    if (cityKey.includes(q) || q.includes(cityKey)) return p;
+  }
+  return null;
+}
+
+/** Lightweight program search for map drawer / pickers (early-exit). */
+export function searchProgramsLocal(q: string, limit = 20): CatalogProgram[] {
+  const needle = q.trim().toLowerCase();
+  if (needle.length < 2) return [];
+  const aliasTarget = PROGRAM_NAME_ALIASES[needle]?.toLowerCase() ?? null;
+  const out: CatalogProgram[] = [];
+  for (const p of catalogPrograms) {
+    const hay =
+      `${p.name} ${p.short_name} ${p.city} ${p.provider}`.toLowerCase();
+    if (!hay.includes(needle) && !(aliasTarget && hay.includes(aliasTarget))) {
+      continue;
+    }
+    out.push(p);
+    if (out.length >= limit) break;
+  }
+  return out;
 }
 
 export function resolveSchoolVisual(input: {

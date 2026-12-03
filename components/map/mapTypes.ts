@@ -37,4 +37,6 @@ export interface AbroadsterMapProps {
   /** Highlight / keep visible the person selected from the list. */
   selectedPersonId?: string | null;
   onMapPress?: () => void;
+  /** Find friends: break clusters earlier so city cohorts stay readable. */
+  looseClustering?: boolean;
 }

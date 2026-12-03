@@ -4,26 +4,43 @@ import { ensureNotificationPermission } from './push';
 /** Stable id so we can cancel/reschedule without stacking duplicates. */
 export const WEEKLY_FRIENDS_TRIPS_NOTIF_ID = 'abroadster-weekly-friends-trips';
 
+export async function cancelWeeklyFriendsTripsReminder(): Promise<void> {
+  try {
+    const Notifications = await import('expo-notifications');
+    await Notifications.cancelScheduledNotificationAsync(
+      WEEKLY_FRIENDS_TRIPS_NOTIF_ID,
+    );
+  } catch {
+    // may not exist yet
+  }
+}
+
 /**
  * Schedule a repeating local notification every Monday at 12:00 device-local time.
  * Tap opens Trips → this weekend’s friend trips (see notificationRouting).
  * On-device only — no Node cron / server scheduler required.
+ *
+ * Only schedules when the user is currently in their study-abroad semester
+ * (or has no semester set). Future terms like Spring 2027 stay cancelled until
+ * that window starts; opening the app after the semester begins re-arms it.
  */
 export async function ensureWeeklyFriendsTripsReminder(): Promise<void> {
   if (Platform.OS === 'web') return;
   try {
+    // Always clear first so ineligible users don't keep an old schedule.
+    await cancelWeeklyFriendsTripsReminder();
+
+    const { initChat, chatRepo } = await import('../chat/repository');
+    await initChat();
+    const me = await chatRepo.getMe();
+    const { isStudyingAbroadNow } = await import('../semesters');
+    if (!isStudyingAbroadNow(me.semester ?? null)) {
+      return;
+    }
+
     const ok = await ensureNotificationPermission();
     if (!ok) return;
     const Notifications = await import('expo-notifications');
-
-    // Drop any prior copy of this reminder (idempotent on each cold start).
-    try {
-      await Notifications.cancelScheduledNotificationAsync(
-        WEEKLY_FRIENDS_TRIPS_NOTIF_ID,
-      );
-    } catch {
-      // may not exist yet
-    }
 
     await Notifications.scheduleNotificationAsync({
       identifier: WEEKLY_FRIENDS_TRIPS_NOTIF_ID,

@@ -14,6 +14,7 @@ export type SignupStep =
   | 'birthday'
   | 'homeSchool'
   | 'abroadProgram'
+  | 'abroadCity'
   | 'terms'
   | 'photo';
 
@@ -29,6 +30,14 @@ export interface SignupDraft {
   studyAbroadProgram: string;
   hostCity: string;
   hostCountry: string;
+  /** Set when the user picks a Mapbox city for a custom program. */
+  hostLatitude?: number | null;
+  hostLongitude?: number | null;
+  /**
+   * True when studyAbroadProgram came from the catalog (has known city/coords).
+   * False/undefined → ask for study-abroad city on the next step.
+   */
+  abroadProgramFromCatalog?: boolean;
   avatarUri: string | null;
   agreedToTerms: boolean;
 }

@@ -30,6 +30,7 @@ import { chatRepo, subscribeChat } from '../../lib/chat/repository';
 import { tripChatTitle } from '../../lib/trips/dates';
 import { Avatar } from '../common/Avatar';
 import { PHONE_SAFE_INSETS, PHONE_WIDTH } from '../layout/PhoneShell';
+import { TourTarget } from '../onboarding/TourTarget';
 
 const DRAWER_WIDTH = Math.round(PHONE_WIDTH * 0.68);
 
@@ -127,11 +128,24 @@ export function ChannelSidebar({
       }
     };
     void load(false);
+    // Chat notify: refresh DMs only (debounced + repo TTL cache).
+    let debounceT: ReturnType<typeof setTimeout> | null = null;
     const unsub = subscribeChat(() => {
-      void load(false);
+      if (debounceT) clearTimeout(debounceT);
+      debounceT = setTimeout(() => {
+        void (async () => {
+          try {
+            const list = await chatRepo.listDmThreads();
+            if (!cancelled) setThreads(list);
+          } catch {
+            // ignore transient
+          }
+        })();
+      }, 900);
     });
     return () => {
       cancelled = true;
+      if (debounceT) clearTimeout(debounceT);
       unsub();
     };
   }, []);
@@ -207,55 +221,63 @@ export function ChannelSidebar({
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
         >
-          <Text style={styles.sectionTitle}>Channels</Text>
-          {communities.map((c) => {
-            const isOpen = expanded[c.id] ?? true;
-            return (
-              <View key={c.id} style={styles.communityBlock}>
-                <Pressable
-                  style={styles.communityHeader}
-                  onPress={() =>
-                    setExpanded((e) => ({ ...e, [c.id]: !isOpen }))
-                  }
-                >
-                  <Ionicons
-                    name={isOpen ? 'chevron-down' : 'chevron-forward'}
-                    size={16}
-                    color={colors.textMuted}
-                  />
-                  <View style={[styles.dot, { backgroundColor: c.accent }]} />
-                  <Text style={styles.communityName} numberOfLines={1}>
-                    {c.name}
-                  </Text>
-                </Pressable>
-                {isOpen
-                  ? (
-                      ['general', 'introductions', 'trips', 'roommates'] as ChannelSlug[]
-                    ).map((slug) => {
-                      const active =
-                        activeCommunityId === c.id && activeChannelSlug === slug;
-                      return (
-                        <Pressable
-                          key={slug}
-                          style={[styles.channelRow, active && styles.channelActive]}
-                          onPress={() => onSelectChannel(c.id, slug)}
-                        >
-                          <Text style={styles.hash}>#</Text>
-                          <Text
-                            style={[
-                              styles.channelName,
-                              active && styles.channelNameActive,
-                            ]}
-                          >
-                            {slug.charAt(0).toUpperCase() + slug.slice(1)}
-                          </Text>
-                        </Pressable>
-                      );
-                    })
-                  : null}
-              </View>
-            );
-          })}
+          <TourTarget id="chat.sidebarHeader" pad={8} key={open ? 'open' : 'closed'}>
+            <View>
+              <Text style={styles.sectionTitle}>Channels</Text>
+              {communities.map((c) => {
+                const isOpen = expanded[c.id] ?? true;
+                return (
+                  <View key={c.id} style={styles.communityBlock}>
+                    <Pressable
+                      style={styles.communityHeader}
+                      onPress={() =>
+                        setExpanded((e) => ({ ...e, [c.id]: !isOpen }))
+                      }
+                    >
+                      <Ionicons
+                        name={isOpen ? 'chevron-down' : 'chevron-forward'}
+                        size={16}
+                        color={colors.textMuted}
+                      />
+                      <View style={[styles.dot, { backgroundColor: c.accent }]} />
+                      <Text style={styles.communityName} numberOfLines={1}>
+                        {c.name}
+                      </Text>
+                    </Pressable>
+                    {isOpen
+                      ? (
+                          ['general', 'introductions', 'trips', 'roommates'] as ChannelSlug[]
+                        ).map((slug) => {
+                          const active =
+                            activeCommunityId === c.id &&
+                            activeChannelSlug === slug;
+                          return (
+                            <Pressable
+                              key={slug}
+                              style={[
+                                styles.channelRow,
+                                active && styles.channelActive,
+                              ]}
+                              onPress={() => onSelectChannel(c.id, slug)}
+                            >
+                              <Text style={styles.hash}>#</Text>
+                              <Text
+                                style={[
+                                  styles.channelName,
+                                  active && styles.channelNameActive,
+                                ]}
+                              >
+                                {slug.charAt(0).toUpperCase() + slug.slice(1)}
+                              </Text>
+                            </Pressable>
+                          );
+                        })
+                      : null}
+                  </View>
+                );
+              })}
+            </View>
+          </TourTarget>
 
           {tripChannels.length > 0 ? (
             <>

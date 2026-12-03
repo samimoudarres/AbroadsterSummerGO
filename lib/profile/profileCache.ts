@@ -29,8 +29,9 @@ const enrichWaiters = new Map<string, Promise<CachedProfileBundle | null>>();
 function prefetchDisplayUrls(urls: string[]) {
   if (!urls.length) return;
   // Single path only — dual RN+expo prefetch on profile open spiked memory.
+  // With transforms off these are full originals; keep warm tiny for Free egress.
   void import('expo-image')
-    .then(({ Image: ExpoImage }) => ExpoImage.prefetch(urls.slice(0, 12)))
+    .then(({ Image: ExpoImage }) => ExpoImage.prefetch(urls.slice(0, 8)))
     .catch(() => {});
 }
 
@@ -41,8 +42,8 @@ function prefetchProfileThumbs(bundle: CachedProfileBundle) {
     .filter(Boolean) as Array<string | number>;
   const albumCovers = bundle.albums.flatMap((a) => a.coverUrls ?? []).slice(0, 6);
   const urls = [
-    ...collectPrefetchUrls(postCovers, 'grid', 8),
-    ...collectPrefetchUrls(albumCovers, 'cover', 4),
+    ...collectPrefetchUrls(postCovers, 'grid', 6),
+    ...collectPrefetchUrls(albumCovers, 'cover', 3),
   ];
   // Defer until after the profile UI has mounted.
   setTimeout(() => prefetchDisplayUrls(urls), 400);
@@ -81,22 +82,30 @@ export async function fetchProfileBundle(
   const promise = (async () => {
     try {
       await initChat();
-      // Phase 1 — everything needed to paint posts/albums (no friend fan-out yet).
-      const [authorPosts, authorAlbums, profile] = await Promise.all([
+      // Phase 1 — posts + profile only so the grid paints ASAP (albums after).
+      const prev = profileCache.get(userId);
+      const [authorPosts, profile] = await Promise.all([
         chatRepo.listAuthorPosts(userId),
-        chatRepo.listAuthorAlbums(userId),
         chatRepo.getProfile(userId),
       ]);
 
+      // Never clobber a good post grid with a transient empty/failed fetch.
+      const posts =
+        authorPosts.length > 0
+          ? authorPosts
+          : prev?.posts?.length
+            ? prev.posts
+            : authorPosts;
+
       const fast: CachedProfileBundle = {
-        posts: authorPosts,
-        albums: authorAlbums,
+        posts,
+        albums: prev?.albums ?? [],
         chatProfile: profile,
-        friendsCount: profileCache.get(userId)?.friendsCount ?? 0,
-        isFriend: profileCache.get(userId)?.isFriend ?? false,
-        tripNotify: profileCache.get(userId)?.tripNotify ?? false,
+        friendsCount: prev?.friendsCount ?? 0,
+        isFriend: prev?.isFriend ?? false,
+        tripNotify: prev?.tripNotify ?? false,
         profiles: {
-          ...(profileCache.get(userId)?.profiles ?? {}),
+          ...(prev?.profiles ?? {}),
           ...(profile ? { [userId]: profile } : {}),
         },
         fetchedAt: Date.now(),
@@ -104,7 +113,14 @@ export async function fetchProfileBundle(
       profileCache.set(userId, fast);
       prefetchProfileThumbs(fast);
 
-      // Phase 2 — friend meta + related profiles (don't block first paint).
+      if (!passportCache.has(userId)) {
+        void chatRepo
+          .getPassport(userId)
+          .then((passport) => setCachedPassport(userId, passport))
+          .catch(() => {});
+      }
+
+      // Phase 2 — albums + friend meta (posts already painted).
       const enrichP = enrichProfileBundle(userId, fast).then(
         () => profileCache.get(userId) ?? fast,
       );
@@ -137,10 +153,11 @@ async function enrichProfileBundle(
   base: CachedProfileBundle,
 ): Promise<void> {
   try {
-    const [friend, notify, friendCount] = await Promise.all([
+    const [friend, notify, friendCount, albums] = await Promise.all([
       chatRepo.isFriend(userId),
       chatRepo.isTripNotifyEnabled(userId),
       chatRepo.countFriendsForUser(userId),
+      chatRepo.listAuthorAlbums(userId).catch(() => base.albums),
     ]);
 
     const ids = new Set<string>([userId]);
@@ -148,22 +165,21 @@ async function enrichProfileBundle(
       ids.add(p.authorId);
       for (const s of p.stamperPreviewIds ?? []) ids.add(s);
     }
-    for (const a of base.albums) {
+    for (const a of albums) {
       ids.add(a.ownerId);
       for (const m of a.memberIds) ids.add(m);
     }
 
     const profiles: Record<string, ChatProfile> = { ...base.profiles };
-    await Promise.all(
-      [...ids].map(async (id) => {
-        if (profiles[id]) return;
-        const p = await chatRepo.getProfile(id);
-        if (p) profiles[id] = p;
-      }),
-    );
+    const missing = [...ids].filter((id) => !profiles[id]);
+    if (missing.length) {
+      const batch = await chatRepo.listProfilesByIds(missing);
+      for (const p of batch) profiles[p.id] = p;
+    }
 
     const enriched: CachedProfileBundle = {
       ...base,
+      albums,
       friendsCount: friendCount,
       isFriend: friend,
       tripNotify: notify,
