@@ -7,7 +7,7 @@ type Props = {
 };
 
 /** Official App Store badge linking to Abroadster. */
-export function AppStoreBadge({ height = 72, className }: Props) {
+export function AppStoreBadge({ height = 52, className }: Props) {
   const width = Math.round(height * (120 / 40));
   return (
     <a

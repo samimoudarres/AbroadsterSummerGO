@@ -120,13 +120,13 @@
 }
 
 .storeBadge img {
-  height: 108px !important;
+  height: 64px !important;
   width: auto !important;
 }
 
 @media (min-width: 700px) {
   .storeBadge img {
-    height: 132px !important;
+    height: 76px !important;
   }
 }
 
