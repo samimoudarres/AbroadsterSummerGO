@@ -16,6 +16,7 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.abroadster.app",
+      "appStoreUrl": "https://apps.apple.com/app/id6800081262",
       "config": {
         "usesNonExemptEncryption": false
       },

@@ -2295,6 +2295,14 @@ export const chatRepo = {
     if (!(await useLive()) || !isUuid(userId)) {
       await demoChat.addFriend(userId);
       notifyChatListeners();
+      try {
+        const { noteFriendAddedForReview } = await import(
+          '../reviews/appStoreReview'
+        );
+        await noteFriendAddedForReview();
+      } catch {
+        // review prompt is best-effort
+      }
       return;
     }
     const { error } = await supabase!.rpc('add_friend', { p_friend_id: userId });
@@ -2305,6 +2313,14 @@ export const chatRepo = {
       // demo mirror best-effort
     }
     notifyChatListeners();
+    try {
+      const { noteFriendAddedForReview } = await import(
+        '../reviews/appStoreReview'
+      );
+      await noteFriendAddedForReview();
+    } catch {
+      // review prompt is best-effort
+    }
   },
 
   async removeFriend(userId: string) {

@@ -556,6 +556,16 @@ export function CommunityScreen({
           messagesRef.current = [...messagesRef.current, sent];
         }
         setMessages(messagesRef.current);
+        if (target.type === 'channel' || target.type === 'trip_channel') {
+          try {
+            const { noteGroupMessageSentForReview } = await import(
+              '../../lib/reviews/appStoreReview'
+            );
+            noteGroupMessageSentForReview();
+          } catch {
+            // review prompt is best-effort
+          }
+        }
       }
       stickToBottomRef.current = true;
       requestAnimationFrame(() =>
@@ -582,6 +592,19 @@ export function CommunityScreen({
         messagesRef.current = [...messagesRef.current, sent];
       }
       setMessages(messagesRef.current);
+      if (
+        target &&
+        (target.type === 'channel' || target.type === 'trip_channel')
+      ) {
+        try {
+          const { noteGroupMessageSentForReview } = await import(
+            '../../lib/reviews/appStoreReview'
+          );
+          noteGroupMessageSentForReview();
+        } catch {
+          // review prompt is best-effort
+        }
+      }
     }
     stickToBottomRef.current = true;
     requestAnimationFrame(() =>

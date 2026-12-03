@@ -44,6 +44,8 @@ import type { UserProfile } from '../../data/types';
 import type { ChatProfile, ChatTrip, FeedPost } from '../../data/chatTypes';
 import type { MapCamera } from '../map/mapTypes';
 import { BRAND_TEAL } from '../../constants/theme';
+import { AppStoreReviewPrompt } from '../reviews/AppStoreReviewPrompt';
+import { bootstrapReviewOpenCount } from '../../lib/reviews/appStoreReview';
 
 const MapScreen = lazy(() =>
   import('../map/MapScreen').then((m) => ({ default: m.MapScreen })),
@@ -138,6 +140,12 @@ export function AppShell() {
 
   const createX = useSharedValue(0);
   const createPostOpen = showCreatePost || Boolean(editPostId);
+
+  useEffect(() => {
+    // Count this signed-in open for the “3rd open” review moment.
+    bootstrapReviewOpenCount();
+  }, []);
+
   useEffect(() => {
     if (createPostOpen) {
       createX.value = -420;
@@ -677,6 +685,7 @@ export function AppShell() {
           }}
         />
       ) : null}
+      <AppStoreReviewPrompt />
     </GestureHandlerRootView>
   );
 }

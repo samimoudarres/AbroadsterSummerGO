@@ -450,7 +450,17 @@ export function CreatePostScreen({
         isEditing && editPostId
           ? await chatRepo.updatePost(editPostId, input)
           : await chatRepo.createPost(input);
-      if (!isEditing) clearCreatePostDraft();
+      if (!isEditing) {
+        clearCreatePostDraft();
+        try {
+          const { notePostCreatedForReview } = await import(
+            '../../lib/reviews/appStoreReview'
+          );
+          notePostCreatedForReview();
+        } catch {
+          // review prompt is best-effort
+        }
+      }
       onPosted?.(post.id);
       onClose();
     } catch (e: any) {
