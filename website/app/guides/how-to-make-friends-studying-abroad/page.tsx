@@ -33,7 +33,7 @@ const FAQS: Faq[] = [
   {
     question: 'When should I start meeting people, before or after I arrive?',
     answer:
-      'Before, if possible. Most study abroad students now connect with their cohort ahead of departure, and arriving with a few familiar names makes the first week much easier. As of December 2026, 479 of the 616 students on Abroadster were heading abroad in Spring 2027 and already connecting before departure.',
+      'Before, if possible. Most study abroad students now connect with their cohort ahead of departure, and arriving with a few familiar names makes the first week much easier. As of December 2026, about 78 percent of students on Abroadster were heading abroad in Spring 2027 and already connecting before departure.',
   },
 ];
 
@@ -66,7 +66,7 @@ export default function HowToMakeFriendsPage() {
             meeting students before you go abroad
           </Link>{' '}
           is its own skill, and it is where an app helps most. On Abroadster,
-          479 of 616 students as of December 2026 were heading abroad in
+          about 78 percent of students as of December 2026 were heading abroad in
           Spring 2027 and connecting ahead of departure. See our{' '}
           <Link href="/statistics">study abroad statistics</Link> for the full
           picture.
@@ -131,11 +131,11 @@ export default function HowToMakeFriendsPage() {
           US school, and your city as a whole, plus a Friend Finder feed
           where students post about themselves and find people with similar
           interests. As of December 2026 the biggest cities on the app were{' '}
-          <Link href="/cities/florence">Florence</Link> (about 107 students),{' '}
-          <Link href="/cities/barcelona">Barcelona</Link> (89),{' '}
-          <Link href="/cities/madrid">Madrid</Link> (74),{' '}
-          <Link href="/cities/rome">Rome</Link> (40), and{' '}
-          <Link href="/cities/london">London</Link> (29).
+          <Link href="/cities/florence">Florence</Link> (about 17 percent of students),{' '}
+          <Link href="/cities/barcelona">Barcelona</Link> (14 percent),{' '}
+          <Link href="/cities/madrid">Madrid</Link> (12 percent),{' '}
+          <Link href="/cities/rome">Rome</Link> (7 percent), and{' '}
+          <Link href="/cities/london">London</Link> (5 percent).
         </p>
       </section>
 
