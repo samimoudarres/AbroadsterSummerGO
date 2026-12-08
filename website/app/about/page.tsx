@@ -28,7 +28,7 @@ const FAQS: Faq[] = [
   {
     question: 'How many students use Abroadster?',
     answer:
-      'As of December 7, 2026, Abroadster had 982 lifetime App Store downloads and 616 student profiles, with 479 students heading abroad in Spring 2027. Current numbers are on the statistics page.',
+      'As of December 2026, about 78 percent of students on Abroadster were heading abroad in Spring 2027, with Florence, Barcelona, and Madrid the biggest host cities. The full breakdown is on the statistics page.',
   },
 ];
 
@@ -71,8 +71,8 @@ export default function AboutPage() {
       <section className={styles.section}>
         <h2>Where students are</h2>
         <p>
-          As of December 2026, Abroadster had 616 student profiles, with 479
-          students heading abroad in Spring 2027. The biggest cities were{' '}
+          As of December 2026, about 78 percent of students on Abroadster were
+          heading abroad in Spring 2027. The biggest cities were{' '}
           <Link href="/cities/florence">Florence</Link>,{' '}
           <Link href="/cities/barcelona">Barcelona</Link>,{' '}
           <Link href="/cities/madrid">Madrid</Link>,{' '}
