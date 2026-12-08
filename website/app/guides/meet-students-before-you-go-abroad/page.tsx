@@ -28,7 +28,7 @@ const FAQS: Faq[] = [
   {
     question: 'How many students are heading abroad in Spring 2027?',
     answer:
-      'On Abroadster alone, 479 of 616 students as of December 2026 were heading abroad in Spring 2027, about 78 percent of the app. The biggest destinations were Florence, Barcelona, Madrid, Rome, and London. See our statistics page for details.',
+      'On Abroadster, about 78 percent of students as of December 2026 were heading abroad in Spring 2027. The biggest destinations were Florence, Barcelona, Madrid, Rome, and London. See our statistics page for details.',
   },
 ];
 
@@ -55,7 +55,7 @@ export default function MeetBeforeYouGoPage() {
           that process: you have someone to sit with at orientation, explore
           the city with, and make weekend plans with. Students consistently
           say meeting people before departure is one of the main reasons they
-          use Abroadster. As of December 2026, 479 of the 616 students on
+          use Abroadster. As of December 2026, about 78 percent of students on
           the app were heading abroad in Spring 2027 and connecting ahead of
           time. The numbers are on our{' '}
           <Link href="/statistics">statistics page</Link>.
@@ -84,11 +84,11 @@ export default function MeetBeforeYouGoPage() {
           your US school, and your city as a whole, plus a Friend Finder feed
           where students post about themselves. The biggest Spring 2027
           cities on the app so far are{' '}
-          <Link href="/cities/florence">Florence</Link> (about 107 students),{' '}
-          <Link href="/cities/barcelona">Barcelona</Link> (89),{' '}
-          <Link href="/cities/madrid">Madrid</Link> (74),{' '}
-          <Link href="/cities/rome">Rome</Link> (40), and{' '}
-          <Link href="/cities/london">London</Link> (29).
+          <Link href="/cities/florence">Florence</Link> (about 17 percent of students),{' '}
+          <Link href="/cities/barcelona">Barcelona</Link> (14 percent),{' '}
+          <Link href="/cities/madrid">Madrid</Link> (12 percent),{' '}
+          <Link href="/cities/rome">Rome</Link> (7 percent), and{' '}
+          <Link href="/cities/london">London</Link> (5 percent).
         </p>
       </section>
 
