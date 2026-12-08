@@ -38,12 +38,12 @@ const STAT_CARDS = [
     label: 'of students are concentrated in just five cities: Florence, Barcelona, Madrid, Rome, and London',
   },
   {
-    num: '76%',
-    label: 'of students have push notifications on, so city and program chats actually reach them',
+    num: '~26%',
+    label: 'of students are in Spain, split between Barcelona and Madrid',
   },
   {
-    num: '99%',
-    label: 'of new accounts finish setting up a student profile with their city, program, and semester',
+    num: '~67%',
+    label: 'of students who download Abroadster go on to create a profile and join their city community',
   },
 ];
 
@@ -79,8 +79,7 @@ export default function StatisticsPage() {
           leave, specifically to meet people in their city and program ahead
           of arrival. That matches what students tell us directly, that
           meeting people before going abroad is the main reason they
-          download the app. About two in three students who download
-          Abroadster go on to create a profile.
+          download the app.
         </p>
       </section>
 
