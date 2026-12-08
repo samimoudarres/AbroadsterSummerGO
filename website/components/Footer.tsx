@@ -43,6 +43,25 @@ export function Footer() {
             <Link href="/contact">Contact</Link>
           </div>
           <div>
+            <h3 className="type-bold">Guides</h3>
+            <Link href="/guides/how-to-make-friends-studying-abroad">
+              Make friends abroad
+            </Link>
+            <Link href="/guides/best-apps-to-meet-students-abroad">
+              Best apps to meet students
+            </Link>
+            <Link href="/guides/meet-students-before-you-go-abroad">
+              Meet students before you go
+            </Link>
+            <Link href="/statistics">Statistics</Link>
+            <Link href="/about">About Abroadster</Link>
+            <Link href="/cities/florence">Florence</Link>
+            <Link href="/cities/barcelona">Barcelona</Link>
+            <Link href="/cities/madrid">Madrid</Link>
+            <Link href="/cities/rome">Rome</Link>
+            <Link href="/cities/london">London</Link>
+          </div>
+          <div>
             <h3 className="type-bold">Legal</h3>
             <Link href="/privacy">Privacy</Link>
             <Link href="/terms">Terms</Link>
