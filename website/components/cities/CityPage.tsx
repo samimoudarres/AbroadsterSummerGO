@@ -1,0 +1,122 @@
+import Link from 'next/link';
+import { Article, FaqSection, articleStyles as styles } from '@/components/Article';
+import { CITIES, type City } from '@/lib/cities';
+import { pageMetadata, type Faq } from '@/lib/seo';
+
+export function cityMetadata(city: City) {
+  return pageMetadata({
+    title: `Meet Students Studying Abroad in ${city.name}`,
+    description: `Meet students studying abroad in ${city.name}, ${city.country}. About ${city.students} students are on Abroadster in ${city.name}. Join the ${city.name} city chat, find your program cohort, and make friends before Spring 2027.`,
+    path: `/cities/${city.slug}`,
+  });
+}
+
+export function CityPage({ city }: { city: City }) {
+  const count = city.slug === 'florence' ? `about ${city.students}` : `${city.students}`;
+  const faqs: Faq[] = [
+    {
+      question: `How do I meet students studying abroad in ${city.name}?`,
+      answer: `Join your program cohort chat, show up to orientation and program events, and use Abroadster to see other students in ${city.name} across programs. As of December 2026, ${count} students were on Abroadster in ${city.name}, with a city chat, program chats, and a Friend Finder feed to meet people before and during the semester.`,
+    },
+    {
+      question: `How many study abroad students are in ${city.name} on Abroadster?`,
+      answer: `As of December 7, 2026, ${count} students had ${city.name} as their study abroad city on Abroadster. Most students on the app overall, 479 of 616, were heading abroad in Spring 2027.`,
+    },
+    {
+      question: `Can I meet ${city.name} students before I arrive?`,
+      answer: `Yes. Set ${city.name}, your program, and your semester in Abroadster and you can see and message other students heading there before departure, then keep using the city and program chats once you land.`,
+    },
+  ];
+
+  return (
+    <Article
+      eyebrow={`Abroadster Cities · ${city.country}`}
+      title={`Meet Students Studying Abroad in ${city.name}`}
+      meta="Last updated December 8, 2026"
+    >
+      <p className={styles.lead}>
+        As of December 2026, {count} students on Abroadster are studying
+        abroad in {city.name}, {city.country}, most of them heading there in
+        Spring 2027. Abroadster lets you see who else is in {city.name}, join
+        the city chat and your program chat, and meet people before you
+        arrive.
+      </p>
+
+      <section className={styles.section}>
+        <h2>Studying abroad in {city.name}</h2>
+        <p>{city.blurb}</p>
+        {city.programs.length > 0 ? (
+          <p>
+            Programs with students in {city.name} on Abroadster include{' '}
+            {city.programs.join(', ')}. Your program cohort is the easiest
+            first circle, and the city-wide community is how you meet
+            students beyond it.
+          </p>
+        ) : (
+          <p>
+            Students land at different universities and programs across the
+            city, so a city-wide community is how you meet people beyond
+            your own cohort.
+          </p>
+        )}
+      </section>
+
+      <section className={styles.section}>
+        <h2>How meeting people in {city.name} works on Abroadster</h2>
+        <ul className={styles.list}>
+          <li>
+            <strong>Map:</strong> see students by their study abroad city, so
+            you know who else is in {city.name} this semester.
+          </li>
+          <li>
+            <strong>Friend Finder feed:</strong> students post about
+            themselves, their interests, and their travel plans, so you can
+            find people you will actually click with.
+          </li>
+          <li>
+            <strong>Chats:</strong> join chats for your program, your US
+            school, and {city.name} as a whole.
+          </li>
+          <li>
+            <strong>Trips and albums:</strong> plan weekend trips together
+            and share one photo album for the whole group.
+          </li>
+        </ul>
+        <p>
+          It works before departure too. Most Abroadster students join in the
+          semester before they leave, specifically to meet their cohort
+          early. See{' '}
+          <Link href="/guides/meet-students-before-you-go-abroad">
+            how to meet students before you go abroad
+          </Link>{' '}
+          and{' '}
+          <Link href="/guides/how-to-make-friends-studying-abroad">
+            how to make friends studying abroad
+          </Link>
+          .
+        </p>
+      </section>
+
+      <section className={styles.section}>
+        <h2>Other top study abroad cities</h2>
+        <ul className={styles.list}>
+          {CITIES.filter((c) => c.slug !== city.slug).map((c) => (
+            <li key={c.slug}>
+              <Link href={`/cities/${c.slug}`}>
+                Meet students studying abroad in {c.name}
+              </Link>{' '}
+              ({c.slug === 'florence' ? 'about ' : ''}
+              {c.students} students)
+            </li>
+          ))}
+        </ul>
+        <p>
+          Full numbers are on the{' '}
+          <Link href="/statistics">study abroad statistics page</Link>.
+        </p>
+      </section>
+
+      <FaqSection faqs={faqs} />
+    </Article>
+  );
+}
