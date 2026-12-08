@@ -6,21 +6,20 @@ import { pageMetadata, type Faq } from '@/lib/seo';
 export function cityMetadata(city: City) {
   return pageMetadata({
     title: `Meet Students Studying Abroad in ${city.name}`,
-    description: `Meet students studying abroad in ${city.name}, ${city.country}. About ${city.students} students are on Abroadster in ${city.name}. Join the ${city.name} city chat, find your program cohort, and make friends before Spring 2027.`,
+    description: `Meet students studying abroad in ${city.name}, ${city.country}. ${city.name} is home to about ${Math.round(city.share)} percent of Abroadster students. Join the ${city.name} city chat, find your program cohort, and make friends before Spring 2027.`,
     path: `/cities/${city.slug}`,
   });
 }
 
 export function CityPage({ city }: { city: City }) {
-  const count = city.slug === 'florence' ? `about ${city.students}` : `${city.students}`;
   const faqs: Faq[] = [
     {
       question: `How do I meet students studying abroad in ${city.name}?`,
-      answer: `Join your program cohort chat, show up to orientation and program events, and use Abroadster to see other students in ${city.name} across programs. As of December 2026, ${count} students were on Abroadster in ${city.name}, with a city chat, program chats, and a Friend Finder feed to meet people before and during the semester.`,
+      answer: `Join your program cohort chat, show up to orientation and program events, and use Abroadster to see other students in ${city.name} across programs. ${city.name} accounts for about ${Math.round(city.share)} percent of students on Abroadster, with a city chat, program chats, and a Friend Finder feed to meet people before and during the semester.`,
     },
     {
-      question: `How many study abroad students are in ${city.name} on Abroadster?`,
-      answer: `As of December 7, 2026, ${count} students had ${city.name} as their study abroad city on Abroadster. Most students on the app overall, 479 of 616, were heading abroad in Spring 2027.`,
+      question: `How popular is ${city.name} with study abroad students on Abroadster?`,
+      answer: `As of December 2026, about ${Math.round(city.share)} percent of students on Abroadster had ${city.name} as their study abroad city, making it one of the app's biggest communities. Most students on the app overall, about 78 percent, were heading abroad in Spring 2027.`,
     },
     {
       question: `Can I meet ${city.name} students before I arrive?`,
@@ -33,25 +32,32 @@ export function CityPage({ city }: { city: City }) {
       eyebrow={`Abroadster Cities · ${city.country}`}
       title={`Meet Students Studying Abroad in ${city.name}`}
       meta="Last updated December 8, 2026"
+      stamp={`${city.name} · ${city.country}`}
     >
       <p className={styles.lead}>
-        As of December 2026, {count} students on Abroadster are studying
-        abroad in {city.name}, {city.country}, most of them heading there in
-        Spring 2027. Abroadster lets you see who else is in {city.name}, join
-        the city chat and your program chat, and meet people before you
-        arrive.
+        {city.name} is one of the biggest study abroad communities on
+        Abroadster, home to about {Math.round(city.share)} percent of
+        students on the app, most of them heading there in Spring 2027.
+        Abroadster lets you see who else is in {city.name}, join the city
+        chat and your program chat, and meet people before you arrive.
       </p>
 
       <section className={styles.section}>
         <h2>Studying abroad in {city.name}</h2>
         <p>{city.blurb}</p>
         {city.programs.length > 0 ? (
-          <p>
-            Programs with students in {city.name} on Abroadster include{' '}
-            {city.programs.join(', ')}. Your program cohort is the easiest
-            first circle, and the city-wide community is how you meet
-            students beyond it.
-          </p>
+          <>
+            <p>Programs with students in {city.name} on Abroadster include:</p>
+            <ul className={styles.chips}>
+              {city.programs.map((program) => (
+                <li key={program}>{program}</li>
+              ))}
+            </ul>
+            <p>
+              Your program cohort is the easiest first circle, and the
+              city-wide community is how you meet students beyond it.
+            </p>
+          </>
         ) : (
           <p>
             Students land at different universities and programs across the
@@ -99,19 +105,19 @@ export function CityPage({ city }: { city: City }) {
 
       <section className={styles.section}>
         <h2>Other top study abroad cities</h2>
-        <ul className={styles.list}>
+        <div className={styles.cityGrid}>
           {CITIES.filter((c) => c.slug !== city.slug).map((c) => (
-            <li key={c.slug}>
-              <Link href={`/cities/${c.slug}`}>
-                Meet students studying abroad in {c.name}
-              </Link>{' '}
-              ({c.slug === 'florence' ? 'about ' : ''}
-              {c.students} students)
-            </li>
+            <Link key={c.slug} href={`/cities/${c.slug}`} className={styles.cityCard}>
+              <span className={styles.cityCardName}>{c.name}</span>
+              <span className={styles.cityCardMeta}>{c.country}</span>
+              <span className={styles.cityCardShare}>
+                About {Math.round(c.share)}% of students
+              </span>
+            </Link>
           ))}
-        </ul>
+        </div>
         <p>
-          Full numbers are on the{' '}
+          Full breakdown is on the{' '}
           <Link href="/statistics">study abroad statistics page</Link>.
         </p>
       </section>
