@@ -11,18 +11,25 @@ export function Article({
   eyebrow,
   title,
   meta,
+  stamp = 'Abroadster Post',
   children,
 }: {
   eyebrow: string;
   title: string;
   meta?: string;
+  stamp?: string;
   children: ReactNode;
 }) {
   return (
     <article className={`wrap ${styles.doc}`}>
-      <p className={styles.eyebrow}>{eyebrow}</p>
-      <h1 className={styles.title}>{title}</h1>
-      {meta ? <p className={styles.meta}>{meta}</p> : null}
+      <header className={styles.hero}>
+        <span className={styles.stamp} aria-hidden="true">
+          {stamp}
+        </span>
+        <p className={styles.eyebrow}>{eyebrow}</p>
+        <h1 className={styles.title}>{title}</h1>
+        {meta ? <p className={styles.meta}>{meta}</p> : null}
+      </header>
       {children}
       <AppCta />
     </article>
@@ -32,19 +39,32 @@ export function Article({
 export function AppCta() {
   return (
     <div className={styles.cta}>
+      <p className={styles.ctaTitle}>See you out there</p>
       <p>
         Abroadster is a free app for students studying abroad. Find students
         in your city and program, join city and program chats, and plan trips
         together.
       </p>
       <div className={styles.ctaLinks}>
-        <a href={SITE.appStoreUrl} target="_blank" rel="noopener noreferrer">
+        <a
+          className={styles.ctaPrimary}
+          href={SITE.appStoreUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
           Download on the App Store
         </a>
-        <a href={SITE.googlePlayUrl} target="_blank" rel="noopener noreferrer">
+        <a
+          className={styles.ctaGhost}
+          href={SITE.googlePlayUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
           Get it on Google Play
         </a>
-        <Link href="/features">How it works</Link>
+        <Link className={styles.ctaGhost} href="/features">
+          How it works
+        </Link>
       </div>
     </div>
   );
@@ -55,12 +75,14 @@ export function FaqSection({ faqs }: { faqs: Faq[] }) {
   return (
     <section className={styles.section}>
       <h2>Frequently asked questions</h2>
-      {faqs.map((f) => (
-        <div key={f.question}>
-          <h3>{f.question}</h3>
-          <p>{f.answer}</p>
-        </div>
-      ))}
+      <div className={styles.faq}>
+        {faqs.map((f) => (
+          <details key={f.question} className={styles.faqItem}>
+            <summary>{f.question}</summary>
+            <p>{f.answer}</p>
+          </details>
+        ))}
+      </div>
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd(faqs)) }}
