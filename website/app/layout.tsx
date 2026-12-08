@@ -105,18 +105,20 @@ export default async function RootLayout({
 }: Readonly<{ children: React.ReactNode }>) {
   const headerList = await headers();
   const isAdminRoute = headerList.get('x-admin-route') === '1';
+  const isInviteRoute = headerList.get('x-invite-route') === '1';
+  const bare = isAdminRoute || isInviteRoute;
 
   return (
     <html lang="en" className={`${courier.variable} ${navSans.variable}`}>
       <body className={courier.className}>
-        {!isAdminRoute ? (
+        {!bare ? (
           <script
             type="application/ld+json"
             dangerouslySetInnerHTML={{ __html: JSON.stringify(JSON_LD) }}
           />
         ) : null}
-        {isAdminRoute ? children : <SiteShell>{children}</SiteShell>}
-        {!isAdminRoute ? <Analytics /> : null}
+        {bare ? children : <SiteShell>{children}</SiteShell>}
+        {!bare ? <Analytics /> : null}
       </body>
     </html>
   );
