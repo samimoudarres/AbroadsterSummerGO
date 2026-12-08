@@ -27,9 +27,7 @@ const navSans = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL(
-    process.env.NEXT_PUBLIC_SITE_URL || SITE.siteUrl
-  ),
+  metadataBase: new URL(SITE.siteUrl),
   title: {
     default: `${SITE.name} · ${SITE.tagline}`,
     template: `%s · ${SITE.name}`,
