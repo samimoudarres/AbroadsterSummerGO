@@ -10,15 +10,20 @@ export const SITE = {
 
   appStoreUrl: 'https://apps.apple.com/app/id6800081262',
 
+  googlePlayUrl:
+    'https://play.google.com/store/apps/details?id=com.abroadster.myapp',
+
+  siteUrl: 'https://abroadster.org',
+
   /** App Store Connect Support URL — must be a working HTML support page. */
 
-  supportUrl: 'https://abroadster.vercel.app/support',
+  supportUrl: 'https://abroadster.org/support',
 
-  privacyUrl: 'https://abroadster.vercel.app/privacy',
+  privacyUrl: 'https://abroadster.org/privacy',
 
-  termsUrl: 'https://abroadster.vercel.app/terms',
+  termsUrl: 'https://abroadster.org/terms',
 
-  deleteAccountUrl: 'https://abroadster.vercel.app/delete-account',
+  deleteAccountUrl: 'https://abroadster.org/delete-account',
 
 } as const;
 
