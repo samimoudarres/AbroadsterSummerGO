@@ -42,25 +42,6 @@ export function Footer() {
             <Link href="/contact">Contact</Link>
           </div>
           <div>
-            <h3>Guides</h3>
-            <Link href="/guides/how-to-make-friends-studying-abroad">
-              Make friends abroad
-            </Link>
-            <Link href="/guides/best-apps-to-meet-students-abroad">
-              Best apps to meet students
-            </Link>
-            <Link href="/guides/meet-students-before-you-go-abroad">
-              Meet students before you go
-            </Link>
-            <Link href="/statistics">Statistics</Link>
-            <Link href="/about">About Abroadster</Link>
-            <Link href="/cities/florence">Florence</Link>
-            <Link href="/cities/barcelona">Barcelona</Link>
-            <Link href="/cities/madrid">Madrid</Link>
-            <Link href="/cities/rome">Rome</Link>
-            <Link href="/cities/london">London</Link>
-          </div>
-          <div>
             <h3>Legal</h3>
             <Link href="/privacy">Privacy</Link>
             <Link href="/terms">Terms</Link>
@@ -75,7 +56,37 @@ export function Footer() {
         </div>
       </div>
       <div className={styles.copy}>
-        <div className="wrap">© {year} Abroadster</div>
+        <div className="wrap">
+          <nav className={styles.resources} aria-label="Guides and cities">
+            <span className={styles.resourcesLabel}>Guides:</span>
+            <Link href="/guides/how-to-make-friends-studying-abroad">
+              Make friends abroad
+            </Link>
+            <span aria-hidden="true">·</span>
+            <Link href="/guides/best-apps-to-meet-students-abroad">
+              Best apps
+            </Link>
+            <span aria-hidden="true">·</span>
+            <Link href="/guides/meet-students-before-you-go-abroad">
+              Before you go
+            </Link>
+            <span aria-hidden="true">·</span>
+            <Link href="/statistics">Statistics</Link>
+            <span aria-hidden="true">·</span>
+            <Link href="/about">About</Link>
+            <span aria-hidden="true">·</span>
+            <Link href="/cities/florence">Florence</Link>
+            <span aria-hidden="true">·</span>
+            <Link href="/cities/barcelona">Barcelona</Link>
+            <span aria-hidden="true">·</span>
+            <Link href="/cities/madrid">Madrid</Link>
+            <span aria-hidden="true">·</span>
+            <Link href="/cities/rome">Rome</Link>
+            <span aria-hidden="true">·</span>
+            <Link href="/cities/london">London</Link>
+          </nav>
+          <div>© {year} Abroadster</div>
+        </div>
       </div>
     </footer>
   );
