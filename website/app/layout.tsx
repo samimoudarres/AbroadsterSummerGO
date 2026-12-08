@@ -22,7 +22,7 @@ const navSans = Plus_Jakarta_Sans({
 
 export const metadata: Metadata = {
   metadataBase: new URL(
-    process.env.NEXT_PUBLIC_SITE_URL || 'https://abroadster.vercel.app'
+    process.env.NEXT_PUBLIC_SITE_URL || SITE.siteUrl
   ),
   title: {
     default: `${SITE.name} · ${SITE.tagline}`,
@@ -30,10 +30,13 @@ export const metadata: Metadata = {
   },
   description:
     'Abroadster is the social map for students studying abroad. Find classmates nearby, plan trips, share albums, and stay in touch.',
+  alternates: { canonical: SITE.siteUrl },
   openGraph: {
     title: `${SITE.name} · ${SITE.tagline}`,
     description: 'See where everyone’s traveling and join the adventure.',
     type: 'website',
+    url: SITE.siteUrl,
+    siteName: SITE.name,
     images: [
       {
         url: '/figma/logo-filled.png',
@@ -53,6 +56,46 @@ export const metadata: Metadata = {
   },
 };
 
+const JSON_LD = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'Organization',
+      '@id': `${SITE.siteUrl}/#organization`,
+      name: 'Abroadster',
+      legalName: 'Simvest Co.',
+      url: SITE.siteUrl,
+      logo: `${SITE.siteUrl}/figma/logo-filled.png`,
+      founder: {
+        '@type': 'Person',
+        name: 'Sami Moudarres',
+        affiliation: { '@type': 'CollegeOrUniversity', name: 'Duke University' },
+      },
+      sameAs: [SITE.appStoreUrl, SITE.googlePlayUrl],
+    },
+    {
+      '@type': 'WebSite',
+      '@id': `${SITE.siteUrl}/#website`,
+      name: 'Abroadster',
+      url: SITE.siteUrl,
+      publisher: { '@id': `${SITE.siteUrl}/#organization` },
+    },
+    {
+      '@type': 'SoftwareApplication',
+      name: 'Abroadster: Student Network',
+      applicationCategory: 'SocialNetworkingApplication',
+      operatingSystem: 'iOS, Android',
+      url: SITE.siteUrl,
+      downloadUrl: [SITE.appStoreUrl, SITE.googlePlayUrl],
+      installUrl: [SITE.appStoreUrl, SITE.googlePlayUrl],
+      offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+      author: { '@id': `${SITE.siteUrl}/#organization` },
+      description:
+        'Abroadster helps students studying abroad meet other students in their city and program, join city and program chats, plan trips together, and share photo albums.',
+    },
+  ],
+};
+
 export default async function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
@@ -62,6 +105,12 @@ export default async function RootLayout({
   return (
     <html lang="en" className={`${courier.variable} ${navSans.variable}`}>
       <body className={courier.className}>
+        {!isAdminRoute ? (
+          <script
+            type="application/ld+json"
+            dangerouslySetInnerHTML={{ __html: JSON.stringify(JSON_LD) }}
+          />
+        ) : null}
         {isAdminRoute ? children : <SiteShell>{children}</SiteShell>}
         {!isAdminRoute ? <Analytics /> : null}
       </body>
