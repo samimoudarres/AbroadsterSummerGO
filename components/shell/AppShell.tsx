@@ -35,6 +35,8 @@ import { AboutYouStudio } from '../friendFinder/AboutYouStudio';
 import { FriendFinderFeedScreen } from '../friendFinder/FriendFinderFeedScreen';
 import type { AboutYouPost } from '../../lib/friendFinder/types';
 import { SuggestedAccountsOverlay } from '../profile/SuggestedAccountsOverlay';
+import { AppStoreReviewPrompt } from '../reviews/AppStoreReviewPrompt';
+import { bootstrapReviewOpenCount } from '../../lib/reviews/appStoreReview';
 import { FriendMatchFlow } from '../match/FriendMatchFlow';
 import { ForceUpdateGate } from '../common/ForceUpdateGate';
 import {
@@ -68,6 +70,10 @@ import {
   ensureWeeklyFriendsTripsReminder,
 } from '../../lib/trips/weeklyFriendsTripsReminder';
 import { parseTripInviteTokenFromUrl } from '../../lib/trips/inviteLinks';
+import {
+  subscribeTripInviteToken,
+  takePendingTripInviteToken,
+} from '../../lib/trips/pendingTripInvite';
 import type { UserProfile } from '../../data/types';
 import type { ChatProfile, ChatTrip, FeedPost } from '../../data/chatTypes';
 import type { MapCamera } from '../map/mapTypes';
@@ -176,6 +182,11 @@ export function AppShell() {
     requestGuestSignup,
   } = useAuth();
   const navClearance = useBottomNavClearance();
+
+  useEffect(() => {
+    bootstrapReviewOpenCount();
+  }, []);
+
   const [activeTab, setActiveTab] = useState<TabKey>('map');
   /** Defer mounting heavy tabs so map friends win the cold-open network race. */
   const [homeEnabled, setHomeEnabled] = useState(false);
@@ -226,6 +237,9 @@ export function AppShell() {
   const [aboutYouEditPost, setAboutYouEditPost] =
     useState<AboutYouPost | null>(null);
   const [showFriendFinderFeed, setShowFriendFinderFeed] = useState(false);
+  const [friendFinderSeedPosts, setFriendFinderSeedPosts] = useState<
+    AboutYouPost[]
+  >([]);
   const [friendFinderStartId, setFriendFinderStartId] = useState<
     string | null
   >(null);
@@ -484,6 +498,27 @@ export function AppShell() {
         });
         return;
       }
+      if (nav.type === 'draft_trip_schedule') {
+        setShowNotifications(false);
+        setNotifHighlightUserId(null);
+        setShowDraftSchedule(false);
+        const openTripsDraftEntry = () => {
+          setTripsMounted(true);
+          setActiveTab('trips');
+          setForceMineTabToken((n) => n + 1);
+        };
+        openTripsDraftEntry();
+        InteractionManager.runAfterInteractions(() => {
+          openTripsDraftEntry();
+          setTimeout(openTripsDraftEntry, 300);
+          setTimeout(openTripsDraftEntry, 1000);
+        });
+        void chatRepo.recordNotificationOpen(nav.notificationId, {
+          source: 'push_or_deep_link',
+          campaign: 'draft_trip_schedule',
+        });
+        return;
+      }
       setShowNotifications(false);
       setNotifHighlightUserId(null);
       if (nav.type === 'profile') {
@@ -561,34 +596,47 @@ export function AppShell() {
     if (activeTab === 'trips') setTripsMounted(true);
   }, [activeTab]);
   useEffect(() => {
-    // Soft-warm Home after map has a head start (cache still paints instantly).
-    const homeT = setTimeout(() => setHomeEnabled(true), 1200);
+    // Soft-warm Home after map has a short head start. Cache paints instantly
+    // with seeded authors; keep delay low so rapid reopen doesn't feel stuck.
+    const homeT = setTimeout(() => setHomeEnabled(true), 450);
     return () => clearTimeout(homeT);
   }, []);
 
-  // Trip invite deep links: abroadster://trip/TOKEN or HTTPS invite.html?t=
+  // Trip invite deep links: abroadster://trip/TOKEN, /trip/TOKEN route, or HTTPS /invite?t=
   useEffect(() => {
     let alive = true;
-    const openInvite = async (url: string | null) => {
-      if (!url || !alive) return;
-      const token = parseTripInviteTokenFromUrl(url);
-      if (!token || token === 'preview') return;
+    let lastOpened: { token: string; at: number } | null = null;
+    const openInviteToken = async (token: string | null | undefined) => {
+      const trimmed = (token || '').trim();
+      if (!trimmed || trimmed === 'preview' || !alive) return;
+      // Linking + route handoff can both fire for the same open.
+      if (
+        lastOpened &&
+        lastOpened.token === trimmed &&
+        Date.now() - lastOpened.at < 4000
+      ) {
+        return;
+      }
+      lastOpened = { token: trimmed, at: Date.now() };
       try {
         await initChat();
-        let trip = await chatRepo.resolveTripInviteToken(token);
+        let trip = await chatRepo.resolveTripInviteToken(trimmed);
         if (!trip) {
-          Alert.alert('Invite not found', 'This trip invite link is invalid or expired.');
+          Alert.alert(
+            'Invite not found',
+            'This trip invite link is invalid or expired.',
+          );
           return;
         }
         // Auto-join via token when possible; still open album either way
         try {
-          const joined = await chatRepo.joinTripViaInviteToken(token);
+          const joined = await chatRepo.joinTripViaInviteToken(trimmed);
           if (joined) trip = joined;
         } catch {
           // May need host approval / full — still show album
         }
         if (!alive) return;
-        setAlbumInviteToken(token);
+        setAlbumInviteToken(trimmed);
         setAlbumTripId(trip.id);
         setActiveTab('trips');
       } catch (e: any) {
@@ -598,12 +646,25 @@ export function AppShell() {
         );
       }
     };
-    void Linking.getInitialURL().then((url) => void openInvite(url));
+    const openInviteUrl = async (url: string | null) => {
+      if (!url || !alive) return;
+      await openInviteToken(parseTripInviteTokenFromUrl(url));
+    };
+
+    // Expo Router trip route queues the token before AppShell mounts.
+    const queued = takePendingTripInviteToken();
+    if (queued) void openInviteToken(queued);
+    const unsubQueued = subscribeTripInviteToken((token) => {
+      void openInviteToken(token);
+    });
+
+    void Linking.getInitialURL().then((url) => void openInviteUrl(url));
     const sub = Linking.addEventListener('url', ({ url }) => {
-      void openInvite(url);
+      void openInviteUrl(url);
     });
     return () => {
       alive = false;
+      unsubQueued();
       sub.remove();
     };
   }, []);
@@ -622,6 +683,10 @@ export function AppShell() {
         const me = await chatRepo.getMe();
         if (cancelled) return;
         setMeProfile(chatToUserProfile(me, false));
+        // Instant Profile paint after force-quit (disk → memory before network).
+        void import('../../lib/profile/profileCache')
+          .then((m) => m.hydrateOwnProfileFromDisk(me.id))
+          .catch(() => {});
 
         interactionHandle = InteractionManager.runAfterInteractions(() => {
           if (cancelled) return;
@@ -961,7 +1026,10 @@ export function AppShell() {
               onOpenLocation={openPostLocation}
               onOpenTaggedTrip={(tripId) => setTaggedTripId(tripId)}
               onEditPost={openEditPost}
-              onOpenFriendFinderFeed={(_posts, startId) => {
+              onOpenFriendFinderFeed={(posts, startId) => {
+                setFriendFinderSeedPosts(
+                  Array.isArray(posts) && posts.length ? posts : [],
+                );
                 setFriendFinderStartId(startId ?? null);
                 setShowFriendFinderFeed(true);
               }}
@@ -1136,6 +1204,8 @@ export function AppShell() {
           />
         </View>
       ) : null}
+
+      <AppStoreReviewPrompt />
 
       <SuggestedAccountsOverlay
         visible={showSuggestedOverlay && !showFriendQuiz}
@@ -1340,25 +1410,32 @@ export function AppShell() {
       {showFriendFinderFeed ? (
         <View style={[styles.overlay, { bottom: 0, zIndex: 80 }]}>
           <FriendFinderFeedScreen
+            initialPosts={
+              friendFinderSeedPosts.length ? friendFinderSeedPosts : undefined
+            }
             startPostId={friendFinderStartId}
             onClose={() => {
               setShowFriendFinderFeed(false);
               setFriendFinderStartId(null);
+              setFriendFinderSeedPosts([]);
             }}
             onOpenProfile={(u) => {
               setShowFriendFinderFeed(false);
               setFriendFinderStartId(null);
+              setFriendFinderSeedPosts([]);
               void openProfileFromChat(u);
             }}
             onEditPost={(post) => {
               setShowFriendFinderFeed(false);
               setFriendFinderStartId(null);
+              setFriendFinderSeedPosts([]);
               setAboutYouEditPost(post);
               setShowAboutYouStudio(true);
             }}
             onOpenDm={({ userId, threadId }) => {
               setShowFriendFinderFeed(false);
               setFriendFinderStartId(null);
+              setFriendFinderSeedPosts([]);
               setAboutYouFocusPost(null);
               setDmUserId(userId);
               setDmThreadIdIntent(threadId);

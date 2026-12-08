@@ -23,6 +23,7 @@ import type {
   TripInvite,
 } from '../../data/chatTypes';
 import { shortWeekdayRange, toLocalISODate, tripChatTitle, weekendContaining } from '../trips/dates';
+import { tripInviteShareUrl } from '../trips/inviteLinks';
 import { FEED_PHOTOS, usablePostPhotos } from '../feed/feedPhotos';
 import { ALBUM_PLACEHOLDER_PHOTOS } from '../trips/albumPlaceholders';
 import { lookupTripCoords } from '../tripCoords';
@@ -3603,7 +3604,7 @@ export const demoChat = {
   },
 
   tripInviteLink(trip: ChatTrip): string {
-    return `abroadster://trip/${trip.inviteToken ?? trip.id}`;
+    return tripInviteShareUrl(trip);
   },
 
   async joinTripViaInviteToken(token: string): Promise<ChatTrip | null> {
