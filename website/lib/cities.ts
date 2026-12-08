@@ -1,9 +1,9 @@
-/** Top host cities on Abroadster. Counts checked December 7, 2026. */
+/** Top host cities on Abroadster. Share = % of all students with that host city, Dec 7, 2026 snapshot. */
 export type City = {
   slug: string;
   name: string;
   country: string;
-  students: number;
+  share: number;
   programs: string[];
   blurb: string;
 };
@@ -13,7 +13,7 @@ export const CITIES: City[] = [
     slug: 'florence',
     name: 'Florence',
     country: 'Italy',
-    students: 107,
+    share: 17.4,
     programs: [
       'Lorenzo de Medici (LdM)',
       'Florence University of the Arts (FUA)',
@@ -28,7 +28,7 @@ export const CITIES: City[] = [
     slug: 'barcelona',
     name: 'Barcelona',
     country: 'Spain',
-    students: 89,
+    share: 14.4,
     programs: ['CIEE Barcelona', 'CEA CAPA Barcelona', 'API Barcelona'],
     blurb:
       'Barcelona draws students from dozens of US schools and providers, and friend groups tend to form inside each program first. Meeting students outside your own program usually takes a deliberate step.',
@@ -37,7 +37,7 @@ export const CITIES: City[] = [
     slug: 'madrid',
     name: 'Madrid',
     country: 'Spain',
-    students: 74,
+    share: 12.0,
     programs: ['CIEE Madrid', 'IES Abroad Madrid', 'Syracuse Madrid'],
     blurb:
       'Madrid is a big capital city, so study abroad students are spread across neighborhoods and universities. Knowing who else is in the city, and where, makes it much easier to turn a plan into a group.',
@@ -46,7 +46,7 @@ export const CITIES: City[] = [
     slug: 'rome',
     name: 'Rome',
     country: 'Italy',
-    students: 40,
+    share: 6.5,
     programs: ['John Cabot University', 'CIEE Rome'],
     blurb:
       'Rome has students from many different programs and universities across the city. A city-wide view helps you find people near your neighborhood, not just your classroom.',
@@ -55,7 +55,7 @@ export const CITIES: City[] = [
     slug: 'london',
     name: 'London',
     country: 'United Kingdom',
-    students: 29,
+    share: 4.7,
     programs: [],
     blurb:
       'London is huge, and study abroad students land at universities all over the city. Seeing who else is studying there, and in which part of town, is the fastest way to build a social circle outside your own program.',
