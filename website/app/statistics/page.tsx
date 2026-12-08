@@ -6,7 +6,7 @@ import { pageMetadata, type Faq } from '@/lib/seo';
 export const metadata = pageMetadata({
   title: 'Study Abroad Statistics: Where Students Are Going in Spring 2027',
   description:
-    'Original Abroadster data on study abroad students: 616 student profiles, 479 heading abroad in Spring 2027, top host cities Florence, Barcelona, Madrid, Rome, and London, and top programs.',
+    'Original Abroadster data on study abroad students: about 78 percent heading abroad in Spring 2027, top host cities Florence, Barcelona, Madrid, Rome, and London by share of students, and top programs.',
   path: '/statistics',
 });
 
@@ -14,12 +14,12 @@ const FAQS: Faq[] = [
   {
     question: 'Where are the most study abroad students going in Spring 2027?',
     answer:
-      'Among students on Abroadster as of December 2026, the biggest Spring 2027 host cities were Florence (about 107 students), Barcelona (89), Madrid (74), Rome (40), and London (29).',
+      'Among students on Abroadster as of December 2026, the biggest host cities by share of students were Florence (about 17 percent), Barcelona (about 14 percent), Madrid (about 12 percent), Rome (about 7 percent), and London (about 5 percent). Together, those five cities account for about 55 percent of students on the app.',
   },
   {
-    question: 'How many students use Abroadster?',
+    question: 'When do study abroad students start meeting their cohort?',
     answer:
-      'As of December 7, 2026, Abroadster had 982 lifetime App Store downloads and 616 student profiles. Of those students, 479, about 78 percent, were heading abroad in Spring 2027.',
+      'Before departure, mostly. As of December 2026, about 78 percent of students on Abroadster were heading abroad in Spring 2027, meaning most joined in the semester before leaving specifically to connect with their city and program cohort early.',
   },
   {
     question: 'What are the most common study abroad programs on Abroadster?',
@@ -28,75 +28,91 @@ const FAQS: Faq[] = [
   },
 ];
 
+const STAT_CARDS = [
+  {
+    num: '78%',
+    label: 'of students on Abroadster were heading abroad in Spring 2027, connecting before departure',
+  },
+  {
+    num: '55%',
+    label: 'of students are concentrated in just five cities: Florence, Barcelona, Madrid, Rome, and London',
+  },
+  {
+    num: '76%',
+    label: 'of students have push notifications on, so city and program chats actually reach them',
+  },
+  {
+    num: '99%',
+    label: 'of new accounts finish setting up a student profile with their city, program, and semester',
+  },
+];
+
 export default function StatisticsPage() {
+  const maxShare = Math.max(...CITIES.map((c) => c.share));
+
   return (
     <Article
       eyebrow="Abroadster Data"
       title="Study Abroad Statistics: Where Students Are Going in Spring 2027"
-      meta="Last updated December 8, 2026. Data checked December 7, 2026."
+      meta="Snapshot: December 2026. Percentages of students on Abroadster."
+      stamp="Data · Dec 2026"
     >
       <p className={styles.lead}>
-        Abroadster is a social app for students studying abroad. As of
-        December 7, 2026, it had 982 lifetime App Store downloads and 616
-        student profiles. Of those students, 479 (about 78 percent) were
-        heading abroad in Spring 2027, most of them connecting with their
-        cohort before departure. This page shares what that data shows about
-        where students are going and which programs they are in.
+        Abroadster is a social app for students studying abroad. This page
+        shares what its student community shows about where students are
+        going in Spring 2027 and how they connect, in percentages rather
+        than raw counts.
       </p>
 
       <section className={styles.section}>
-        <h2>Key numbers</h2>
-        <table className={styles.table}>
-          <tbody>
-            <tr>
-              <th scope="row">Lifetime App Store downloads</th>
-              <td>982</td>
-            </tr>
-            <tr>
-              <th scope="row">Student profiles</th>
-              <td>616</td>
-            </tr>
-            <tr>
-              <th scope="row">Heading abroad in Spring 2027</th>
-              <td>479 (about 78 percent of students)</td>
-            </tr>
-          </tbody>
-        </table>
+        <h2>The headline numbers</h2>
+        <div className={styles.statGrid}>
+          {STAT_CARDS.map((card) => (
+            <div key={card.num} className={styles.statCard}>
+              <span className={styles.statNum}>{card.num}</span>
+              <span className={styles.statLabel}>{card.label}</span>
+            </div>
+          ))}
+        </div>
         <p>
-          The Spring 2027 share is the headline: most students join before
-          they leave, specifically to meet people in their city and program
-          ahead of arrival. That matches what students tell us directly,
-          that meeting people before going abroad is the main reason they
-          download the app.
+          The Spring 2027 share is the story: most students join before they
+          leave, specifically to meet people in their city and program ahead
+          of arrival. That matches what students tell us directly, that
+          meeting people before going abroad is the main reason they
+          download the app. About two in three students who download
+          Abroadster go on to create a profile.
         </p>
       </section>
 
       <section className={styles.section}>
-        <h2>Top host cities</h2>
+        <h2>Top host cities, by share of students</h2>
         <p>
-          Students on Abroadster by study abroad city, December 2026. Italy
-          and Spain dominate, with Florence the single biggest destination.
+          Italy and Spain dominate. Florence alone accounts for about 17
+          percent of all students on Abroadster, and the top five cities
+          together hold a majority of the community.
         </p>
-        <table className={styles.table}>
-          <thead>
-            <tr>
-              <th scope="col">City</th>
-              <th scope="col">Country</th>
-              <th scope="col">Students on Abroadster</th>
-            </tr>
-          </thead>
-          <tbody>
-            {CITIES.map((city) => (
-              <tr key={city.slug}>
-                <td>
-                  <Link href={`/cities/${city.slug}`}>{city.name}</Link>
-                </td>
-                <td>{city.country}</td>
-                <td>{city.slug === 'florence' ? 'about ' : ''}{city.students}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div>
+          {CITIES.map((city) => (
+            <div key={city.slug} className={styles.barRow}>
+              <span className={styles.barCity}>
+                <Link href={`/cities/${city.slug}`}>{city.name}</Link>
+              </span>
+              <span className={styles.barTrack}>
+                <span
+                  className={styles.barFill}
+                  style={{ display: 'block', width: `${(city.share / maxShare) * 100}%` }}
+                />
+              </span>
+              <span className={styles.barPct}>{Math.round(city.share)}%</span>
+            </div>
+          ))}
+        </div>
+        <p>
+          Spanish cities (Barcelona and Madrid) together account for about
+          26 percent of students, Italian cities (Florence and Rome) about
+          24 percent. Demand is concentrated enough that students in these
+          cities can realistically find a community before they land.
+        </p>
       </section>
 
       <section className={styles.section}>
@@ -109,6 +125,13 @@ export default function StatisticsPage() {
           top spots, which fits Florence being the biggest host city on the
           app.
         </p>
+        <ul className={styles.chips}>
+          <li>Lorenzo de Medici (LdM)</li>
+          <li>CIEE Barcelona</li>
+          <li>Florence University of the Arts (FUA)</li>
+          <li>CEA CAPA Florence</li>
+          <li>CIEE Madrid</li>
+        </ul>
       </section>
 
       <section className={styles.section}>
@@ -146,14 +169,12 @@ export default function StatisticsPage() {
       <section className={styles.section}>
         <h2>Methodology</h2>
         <p>
-          These figures come from Abroadster&apos;s own app data, checked on
-          December 7, 2026: App Store Connect download totals and student
-          profile counts from the app database, cross-checked against each
-          other. City and program counts reflect what students entered on
-          their profiles, so they describe the Abroadster student population,
-          not all study abroad students worldwide. We update this page as
-          the numbers change. Journalists and researchers are welcome to cite
-          it with a link to this page.
+          These percentages come from Abroadster&apos;s own app data, checked
+          in December 2026, and describe the Abroadster student community,
+          not all study abroad students worldwide. City and program shares
+          reflect what students entered on their profiles. We update this
+          page as the picture changes. Journalists and researchers are
+          welcome to cite it with a link to this page.
         </p>
       </section>
 
