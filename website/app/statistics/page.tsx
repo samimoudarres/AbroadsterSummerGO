@@ -42,8 +42,8 @@ const STAT_CARDS = [
     label: 'of students are in Spain, split between Barcelona and Madrid',
   },
   {
-    num: '~67%',
-    label: 'of students who download Abroadster go on to create a profile and join their city community',
+    num: '~24%',
+    label: 'of students are in Italy, split between Florence and Rome',
   },
 ];
 
