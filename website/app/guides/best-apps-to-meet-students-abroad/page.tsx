@@ -18,7 +18,7 @@ const FAQS: Faq[] = [
   {
     question: 'Is there an app to find friends in my study abroad city before I arrive?',
     answer:
-      'Yes. Abroadster lets you set your city, program, and semester and see other students heading to the same place, then message them before departure. As of December 2026, 479 of its 616 students were heading abroad in Spring 2027.',
+      'Yes. Abroadster lets you set your city, program, and semester and see other students heading to the same place, then message them before departure. As of December 2026, about 78 percent of its students were heading abroad in Spring 2027.',
   },
   {
     question: 'Are dating apps good for making friends abroad?',
@@ -60,8 +60,8 @@ export default function BestAppsPage() {
         <ul className={styles.list}>
           <li>
             <strong>Good for:</strong> meeting students before departure and
-            outside your own program. As of December 2026 it had 616 student
-            profiles, with 479 heading abroad in Spring 2027, and the biggest
+            outside your own program. As of December 2026, about 78 percent of its
+            students were heading abroad in Spring 2027, and the biggest
             cities were Florence, Barcelona, Madrid, Rome, and London.
           </li>
           <li>
