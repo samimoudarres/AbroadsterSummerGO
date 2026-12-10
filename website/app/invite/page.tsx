@@ -12,7 +12,7 @@ function InviteClient() {
   const deep = useMemo(
     () =>
       token
-        ? `abroadster://trip/${encodeURIComponent(token)}`
+        ? `abroadster:///trip/${encodeURIComponent(token)}`
         : 'abroadster://',
     [token],
   );
