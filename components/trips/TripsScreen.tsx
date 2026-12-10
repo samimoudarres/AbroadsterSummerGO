@@ -263,9 +263,10 @@ export function TripsScreen({
 
   const sections = useMemo(() => {
     const inviteIds = new Set(pendingInviteTrips.map((t) => t.id));
+    // Near-term weekends + a catch-all for farther dates (e.g. April next year).
     const weekends = weekendOnlyFocus
       ? upcomingWeekends(1).slice(0, 1)
-      : upcomingWeekends(10);
+      : upcomingWeekends(16);
     const mapped = weekends.map((w) => ({
       ...w,
       // Invites already shown in the top pin — don't duplicate under weekends.
@@ -281,6 +282,25 @@ export function TripsScreen({
     if (weekendOnlyFocus) return mapped;
     return mapped.filter((s) => s.trips.length > 0);
   }, [filtered, weekendOnlyFocus, pendingInviteTrips]);
+
+  /** Upcoming/planning trips whose dates fall after the weekend windows. */
+  const laterTrips = useMemo(() => {
+    if (weekendOnlyFocus) return [] as ChatTrip[];
+    const inviteIds = new Set(pendingInviteTrips.map((t) => t.id));
+    const weekendIds = new Set(sections.flatMap((s) => s.trips.map((t) => t.id)));
+    return filtered
+      .filter(
+        (t) =>
+          !inviteIds.has(t.id) &&
+          !weekendIds.has(t.id) &&
+          getTripDisplayStatus(t) !== 'past',
+      )
+      .sort((a, b) => {
+        const as = a.dateStart || a.dateEnd || '';
+        const bs = b.dateStart || b.dateEnd || '';
+        return as.localeCompare(bs);
+      });
+  }, [filtered, weekendOnlyFocus, pendingInviteTrips, sections]);
 
   const openFriendsFilter = () => setFriendsOpen(true);
 
@@ -539,6 +559,7 @@ export function TripsScreen({
             />
           </View>
         ) : sections.length === 0 &&
+          laterTrips.length === 0 &&
           pendingInviteTrips.length === 0 &&
           pastTrips.length === 0 ? (
           <Text style={styles.empty}>
@@ -602,7 +623,9 @@ export function TripsScreen({
                 <View style={styles.sectionLine} />
                 {section.trips.length === 0 ? (
                   <Text style={styles.empty}>
-                    None of your friends have trips this weekend yet.
+                    {feedTab === 'mine'
+                      ? 'No trips this weekend.'
+                      : 'None of your friends have trips this weekend yet.'}
                   </Text>
                 ) : (
                   section.trips.map((trip) => {
@@ -630,6 +653,46 @@ export function TripsScreen({
                 )}
               </View>
             ))}
+            {laterTrips.length > 0 ? (
+              <View style={styles.section}>
+                <View style={styles.sectionHead}>
+                  <Text
+                    style={[
+                      styles.sectionTitle,
+                      sections.length === 0 &&
+                        pendingInviteTrips.length === 0 &&
+                        styles.sectionTitleAccent,
+                    ]}
+                  >
+                    Later
+                  </Text>
+                  <Text style={styles.sectionCount}>{laterTrips.length}</Text>
+                </View>
+                <View style={styles.sectionLine} />
+                {laterTrips.map((trip) => {
+                  const isParticipant = isTripParticipant(trip, me?.id);
+                  return (
+                    <TripCard
+                      key={`later-${trip.id}`}
+                      trip={trip}
+                      members={trip.memberIds
+                        .map((id) => profiles[id])
+                        .filter(Boolean) as ChatProfile[]}
+                      isParticipant={isParticipant}
+                      onPress={() => {
+                        if (isParticipant && onOpenAlbum) onOpenAlbum(trip);
+                        else setSelectedTrip(trip);
+                      }}
+                      onFollowAlbum={() => followAlbum(trip)}
+                      onRequestJoin={() => requestJoin(trip)}
+                      onCancelRequest={() => void cancelJoin(trip)}
+                      onAcceptInvite={() => void acceptInvite(trip)}
+                      onDeclineInvite={() => void declineInvite(trip)}
+                    />
+                  );
+                })}
+              </View>
+            ) : null}
             {pastTrips.length > 0 ? (
               <View style={styles.section}>
                 <View style={styles.sectionHead}>
