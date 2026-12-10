@@ -72,6 +72,31 @@ export function upcomingWeekends(count = 12, ref: Date = new Date()): WeekendWin
   return Array.from({ length: count }, (_, i) => nextWeekendAfter(base, i));
 }
 
+/**
+ * Weekends from this weekend through the farthest trip date (inclusive),
+ * so far-future trips still land under their real weekend label.
+ */
+export function upcomingWeekendsThrough(
+  until: Date | null | undefined,
+  ref: Date = new Date(),
+  minCount = 10,
+  maxCount = 104,
+): WeekendWindow[] {
+  const base = weekendContaining(ref);
+  let count = Math.max(1, minCount);
+  if (until && !Number.isNaN(until.getTime())) {
+    const target = startOfDay(until).getTime();
+    let needed = 1;
+    for (let i = 0; i < maxCount; i++) {
+      const w = nextWeekendAfter(base, i);
+      needed = i + 1;
+      if (w.end.getTime() >= target) break;
+    }
+    count = Math.min(maxCount, Math.max(minCount, needed));
+  }
+  return Array.from({ length: count }, (_, i) => nextWeekendAfter(base, i));
+}
+
 export function parseISODate(iso?: string | null): Date | null {
   if (!iso) return null;
   // Date-only strings must be local calendar days — `new Date('YYYY-MM-DD')` is UTC
