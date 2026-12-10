@@ -5,24 +5,27 @@ import { BrandBootScreen } from '../../components/common/BrandBootScreen';
 import { queueTripInviteToken } from '../../lib/trips/pendingTripInvite';
 
 /**
- * Deep-link landing for `abroadster://trip/TOKEN` (and path `/trip/TOKEN`).
- * Queues the invite token, then returns to `/` so AppShell can open the trip album.
+ * Deep-link landing for `/trip/TOKEN` (from `abroadster://trip/TOKEN` after
+ * +native-intent rewrite, or `abroadster:///trip/TOKEN`).
  */
 export default function TripInviteRoute() {
   const router = useRouter();
   const params = useLocalSearchParams<{ token?: string | string[] }>();
+  const raw = Array.isArray(params.token) ? params.token[0] : params.token;
+  let token = (raw || '').trim();
+  try {
+    token = decodeURIComponent(token);
+  } catch {
+    // keep raw
+  }
+
+  // Queue synchronously so AppShell can pick it up even if replace races.
+  if (token) queueTripInviteToken(token);
 
   useEffect(() => {
-    const raw = Array.isArray(params.token) ? params.token[0] : params.token;
-    let token = (raw || '').trim();
-    try {
-      token = decodeURIComponent(token);
-    } catch {
-      // keep raw
-    }
-    queueTripInviteToken(token);
+    if (token) queueTripInviteToken(token);
     router.replace('/');
-  }, [params.token, router]);
+  }, [token, router]);
 
   return (
     <View style={{ flex: 1 }}>

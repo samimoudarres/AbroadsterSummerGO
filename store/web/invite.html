@@ -3,11 +3,12 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Open Abroadster trip invite</title>
+    <title>Join trip on Abroadster</title>
     <meta
       name="description"
-      content="Join a trip on Abroadster — the study-abroad social map."
+      content="Join a trip on Abroadster — open the app if you have it, or download it free on the App Store."
     />
+    <meta name="apple-itunes-app" content="app-id=6800081262" />
     <style>
       body {
         margin: 0;
@@ -47,6 +48,9 @@
         font-size: 13px;
         opacity: 0.75;
       }
+      .sub a {
+        color: #fff;
+      }
     </style>
   </head>
   <body>
@@ -58,7 +62,9 @@
       </p>
       <a class="btn" id="open" href="#">Open invite</a>
       <p class="sub">
-        <a id="store" href="https://apps.apple.com/app/id6800081262" style="color:#fff"
+        <a
+          id="store"
+          href="https://apps.apple.com/us/app/abroadster-student-network/id6800081262"
           >Get Abroadster on the App Store</a
         >
       </p>
@@ -66,21 +72,33 @@
     <script>
       (function () {
         var params = new URLSearchParams(window.location.search);
-        var token = params.get('t') || '';
-        var deep = token ? 'abroadster://trip/' + encodeURIComponent(token) : 'abroadster://';
-        var store = 'https://apps.apple.com/app/id6800081262';
+        var token = (params.get('t') || '').trim();
+        var store =
+          'https://apps.apple.com/us/app/abroadster-student-network/id6800081262';
+        var deep = token
+          ? 'abroadster:///trip/' + encodeURIComponent(token)
+          : 'abroadster://';
         var openBtn = document.getElementById('open');
         openBtn.setAttribute('href', deep);
         document.getElementById('store').setAttribute('href', store);
 
-        // Try to open the app immediately
-        window.location.href = deep;
-
-        // If still here, send to the App Store
-        setTimeout(function () {
+        var left = false;
+        function goStore() {
+          if (left) return;
+          left = true;
           window.location.href = store;
-        }, 1800);
+        }
+
+        window.location.href = deep;
+        setTimeout(goStore, 1600);
+        document.addEventListener('visibilitychange', function () {
+          if (document.hidden) left = true;
+        });
+        window.addEventListener('pagehide', function () {
+          left = true;
+        });
       })();
     </script>
   </body>
 </html>
+

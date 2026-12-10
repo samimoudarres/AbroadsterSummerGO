@@ -5,55 +5,79 @@ import { shortCalendarRange } from './dates';
 export const APP_STORE_URL =
   'https://apps.apple.com/us/app/abroadster-student-network/id6800081262';
 
-const LEGAL_BASE = (
-  process.env.EXPO_PUBLIC_LEGAL_BASE_URL ||
-  'https://ajwnvwvpvasxkwpfdsvo.supabase.co/storage/v1/object/public/legal'
-).replace(/\/$/, '');
+/**
+ * Public HTTPS host for invite smart links.
+ * Canonical production marketing site (modern landing) — not Storage, not legacy HTML hosts.
+ */
+const INVITE_WEB_BASE = 'https://abroadster.org';
 
-/** Custom scheme — opens Abroadster when installed. */
+/**
+ * Custom scheme — opens Abroadster when installed.
+ * Triple-slash form keeps an empty host so Expo Router resolves `/trip/TOKEN`
+ * (avoids host=`trip` / path=`/TOKEN` mismatches on some iOS handoffs).
+ */
 export function tripInviteDeepLink(token: string): string {
-  return `abroadster://trip/${encodeURIComponent(token)}`;
+  return `abroadster:///trip/${encodeURIComponent(token)}`;
 }
 
 /**
  * HTTPS smart link: opens the app when installed, otherwise the App Store.
- * Hosted at legal bucket invite.html (see store/web/invite.html).
+ * Next route `/invite` (also accepts legacy `/invite.html?t=` → redirect).
  */
 export function tripInviteHttpsLink(token: string): string {
-  return `${LEGAL_BASE}/invite.html?t=${encodeURIComponent(token)}`;
+  return `${INVITE_WEB_BASE}/invite?t=${encodeURIComponent(token)}`;
 }
 
 /** Public share URL used in copy / Messages (HTTPS so it works in SMS). */
-export function tripInviteShareUrl(trip: ChatTrip): string {
+export function tripInviteShareUrl(trip: Pick<ChatTrip, 'id' | 'inviteToken'>): string {
   const token = trip.inviteToken ?? trip.id;
   return tripInviteHttpsLink(token);
 }
 
+function tripPlaceLabel(trip: Pick<ChatTrip, 'destinationCity' | 'destinationCountry'>): string {
+  const city = (trip.destinationCity || '').trim() || 'a trip';
+  const country = (trip.destinationCountry || '').trim();
+  return country ? `${city}, ${country}` : city;
+}
+
+function tripDatesLabel(
+  trip: Pick<ChatTrip, 'dateStart' | 'dateEnd' | 'dateLabel'>,
+): string | null {
+  if (trip.dateStart && trip.dateEnd) {
+    return shortCalendarRange(trip.dateStart, trip.dateEnd) || null;
+  }
+  const label = (trip.dateLabel || '').trim();
+  return label || null;
+}
+
+/**
+ * Natural clipboard / Messages copy for trip album + create-trip invites.
+ */
 export function buildTripInviteShareMessage(opts: {
-  inviterName: string;
-  trip: ChatTrip;
+  inviterName?: string;
+  trip: Pick<
+    ChatTrip,
+    | 'id'
+    | 'inviteToken'
+    | 'destinationCity'
+    | 'destinationCountry'
+    | 'dateStart'
+    | 'dateEnd'
+    | 'dateLabel'
+  >;
 }): string {
-  const { inviterName, trip } = opts;
-  const city = trip.destinationCity || 'a trip';
-  const country = trip.destinationCountry?.trim();
-  const place = country ? `${city}, ${country}` : city;
-  const dates =
-    trip.dateStart && trip.dateEnd
-      ? shortCalendarRange(trip.dateStart, trip.dateEnd)
-      : null;
+  const { trip } = opts;
+  const place = tripPlaceLabel(trip);
+  const dates = tripDatesLabel(trip);
   const link = tripInviteShareUrl(trip);
-  const who = inviterName.trim() || 'A friend';
-  const lines = [
-    `${who} is inviting you to join their trip to ${place} on Abroadster.`,
-  ];
-  if (dates) lines.push(`Dates: ${dates}`);
-  lines.push('');
-  lines.push(`Open the invite: ${link}`);
-  lines.push('');
-  lines.push(
+  const when = dates ? ` on ${dates}` : '';
+  return [
+    `Join my trip to ${place}${when}.`,
+    `Click this link to join my trip on the Abroadster app:`,
+    link,
+    '',
     `Don’t have Abroadster yet? Download it free: ${APP_STORE_URL}`,
-  );
-  return lines.join('\n');
+  ].join('\n');
 }
 
 /** Casual share copy for draft / tentative trip schedule. */
@@ -61,18 +85,13 @@ export function buildDraftTripShareMessage(opts: {
   trip: ChatTrip;
 }): string {
   const { trip } = opts;
-  const city = trip.destinationCity || 'somewhere fun';
-  const country = trip.destinationCountry?.trim();
-  const place = country ? `${city}, ${country}` : city;
-  const dates =
-    trip.dateStart && trip.dateEnd
-      ? shortCalendarRange(trip.dateStart, trip.dateEnd)
-      : trip.dateLabel || null;
+  const place = tripPlaceLabel(trip);
+  const dates = tripDatesLabel(trip);
   const link = tripInviteShareUrl(trip);
   const when = dates ? ` on ${dates}` : '';
   return [
     `hey — i'm planning a trip to ${place}${when}.`,
-    `join on Abroadster so we can plan it together ✈️`,
+    `join on Abroadster so we can plan it together`,
     '',
     link,
     '',
@@ -85,6 +104,34 @@ export function parseTripInviteTokenFromUrl(url: string): string | null {
   if (!url) return null;
   try {
     const trimmed = url.trim();
+    if (!trimmed) return null;
+
+    // URL API: abroadster://trip/TOKEN → host=trip, path=/TOKEN
+    try {
+      const u = new URL(trimmed);
+      if (u.protocol.replace(/:$/, '').toLowerCase() === 'abroadster') {
+        if (u.hostname.toLowerCase() === 'trip') {
+          const tok = decodeURIComponent(u.pathname.replace(/^\/+/, ''));
+          if (tok && tok !== 'preview') return tok;
+        }
+        const pathTok = u.pathname.match(/\/trip\/([^/?#]+)/i)?.[1];
+        if (pathTok) {
+          const tok = decodeURIComponent(pathTok);
+          if (tok && tok !== 'preview') return tok;
+        }
+        const qt = u.searchParams.get('t');
+        if (qt?.trim()) return decodeURIComponent(qt.trim());
+      }
+      if (u.protocol === 'http:' || u.protocol === 'https:') {
+        const qt = u.searchParams.get('t');
+        if (qt?.trim() && /\/invite/i.test(u.pathname)) {
+          return decodeURIComponent(qt.trim());
+        }
+      }
+    } catch {
+      // fall through to regex
+    }
+
     // abroadster://trip/TOKEN or abroadster:///trip/TOKEN
     const scheme = trimmed.match(
       /^abroadster:\/\/(?:\/)?trip\/([^/?#]+)/i,
@@ -93,12 +140,9 @@ export function parseTripInviteTokenFromUrl(url: string): string | null {
 
     // expo-dev / linking may produce exp://.../--/trip/TOKEN
     const path = trimmed.match(/\/trip\/([^/?#]+)/i);
-    if (path?.[1] && /invite\.html/i.test(trimmed) === false) {
-      // Prefer query param for invite.html
-      if (!/invite\.html/i.test(trimmed)) {
-        const tok = decodeURIComponent(path[1]);
-        if (tok && tok !== 'preview') return tok;
-      }
+    if (path?.[1] && !/invite\.html/i.test(trimmed)) {
+      const tok = decodeURIComponent(path[1]);
+      if (tok && tok !== 'preview') return tok;
     }
 
     const q = trimmed.match(/[?&#]t=([^&#]+)/i);

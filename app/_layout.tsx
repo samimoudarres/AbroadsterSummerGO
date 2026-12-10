@@ -66,6 +66,20 @@ export default function RootLayout() {
     void import('../lib/push/notificationOpen')
       .then((m) => m.bootstrapNotificationOpens())
       .catch(() => {});
+    // Capture trip invite deep links before AppShell mounts (Instagram / cold start).
+    void import('expo-linking')
+      .then(async (Linking) => {
+        const { parseTripInviteTokenFromUrl } = await import(
+          '../lib/trips/inviteLinks'
+        );
+        const { queueTripInviteToken } = await import(
+          '../lib/trips/pendingTripInvite'
+        );
+        const url = await Linking.getInitialURL();
+        const token = parseTripInviteTokenFromUrl(url || '');
+        if (token) queueTripInviteToken(token);
+      })
+      .catch(() => {});
     void import('../lib/updates/checkForOta')
       .then((m) => m.checkForOta())
       .catch(() => {});
