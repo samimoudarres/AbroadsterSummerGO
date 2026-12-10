@@ -198,9 +198,12 @@ export function TripsScreen({
       const isMine = isTripParticipant(t, me?.id);
       const isPast = getTripDisplayStatus(t) === 'past';
       const hasFriend = t.memberIds.some((id) => friendSet.has(id));
+      const isInvited = Boolean(t.myPendingInviteId);
+      const isPublicFeed =
+        t.feedVisibility === 'anyone' && !isPast;
 
-      // Upcoming/planning trips: only self or friends (never strangers via school chips)
-      if (!isMine && !isPast && !hasFriend) {
+      // Upcoming/planning: self, friends, invite, or host set “Anyone” visibility
+      if (!isMine && !isPast && !hasFriend && !isInvited && !isPublicFeed) {
         return false;
       }
 
@@ -212,6 +215,8 @@ export function TripsScreen({
       if (friendFilter === 'all') {
         const myIds = new Set([me?.id, 'user-me'].filter(Boolean) as string[]);
         return (
+          isInvited ||
+          isPublicFeed ||
           t.memberIds.some((id) => myIds.has(id)) ||
           t.memberIds.some((id) => friendSet.has(id))
         );
@@ -235,20 +240,47 @@ export function TripsScreen({
     feedTab,
   ]);
 
+  /** Pending invites pinned above weekend sections on Friends (current only). */
+  const pendingInviteTrips = useMemo(() => {
+    if (feedTab !== 'friends') return [] as ChatTrip[];
+    return filtered.filter(
+      (t) =>
+        Boolean(t.myPendingInviteId) && getTripDisplayStatus(t) !== 'past',
+    );
+  }, [filtered, feedTab]);
+
+  /** Past trips — very bottom of the list (still yours / friends only). */
+  const pastTrips = useMemo(() => {
+    if (weekendOnlyFocus) return [] as ChatTrip[];
+    return filtered
+      .filter((t) => getTripDisplayStatus(t) === 'past')
+      .sort((a, b) => {
+        const ae = a.dateEnd || a.dateStart || '';
+        const be = b.dateEnd || b.dateStart || '';
+        return be.localeCompare(ae);
+      });
+  }, [filtered, weekendOnlyFocus]);
+
   const sections = useMemo(() => {
+    const inviteIds = new Set(pendingInviteTrips.map((t) => t.id));
     const weekends = weekendOnlyFocus
       ? upcomingWeekends(1).slice(0, 1)
       : upcomingWeekends(10);
     const mapped = weekends.map((w) => ({
       ...w,
-      trips: filtered.filter((t) =>
-        tripOverlapsWeekend(t.dateStart, t.dateEnd, w),
+      // Invites already shown in the top pin — don't duplicate under weekends.
+      // Past trips live in the bottom "Past trips" section.
+      trips: filtered.filter(
+        (t) =>
+          !inviteIds.has(t.id) &&
+          getTripDisplayStatus(t) !== 'past' &&
+          tripOverlapsWeekend(t.dateStart, t.dateEnd, w),
       ),
     }));
     // Keep the focused weekend section even when empty so the notif land feels intentional.
     if (weekendOnlyFocus) return mapped;
     return mapped.filter((s) => s.trips.length > 0);
-  }, [filtered, weekendOnlyFocus]);
+  }, [filtered, weekendOnlyFocus, pendingInviteTrips]);
 
   const openFriendsFilter = () => setFriendsOpen(true);
 
@@ -327,7 +359,7 @@ export function TripsScreen({
     if (!inviteId) {
       Alert.alert(
         'Invite not found',
-        'Open the invite from Notifications to accept it.',
+        'Open the invite from Notifications to join it.',
       );
       return;
     }
@@ -338,6 +370,20 @@ export function TripsScreen({
       const updated = await chatRepo.getTrip(trip.id);
       setSelectedTrip(updated);
     }
+  };
+
+  const declineInvite = async (trip: ChatTrip) => {
+    const inviteId = trip.myPendingInviteId;
+    if (!inviteId) {
+      Alert.alert(
+        'Invite not found',
+        'Open the invite from Notifications to respond.',
+      );
+      return;
+    }
+    await chatRepo.respondTripInvite(inviteId, false);
+    await refresh();
+    if (selectedTrip?.id === trip.id) setSelectedTrip(null);
   };
 
   const countryLabel =
@@ -492,7 +538,9 @@ export function TripsScreen({
               onFindFriends={() => onOpenSuggestedFriends?.()}
             />
           </View>
-        ) : sections.length === 0 ? (
+        ) : sections.length === 0 &&
+          pendingInviteTrips.length === 0 &&
+          pastTrips.length === 0 ? (
           <Text style={styles.empty}>
             {feedTab === 'mine'
               ? 'You don’t have any trips yet. Tap Create Trip to plan one.'
@@ -501,51 +549,119 @@ export function TripsScreen({
                 : 'No trips match these filters. Add friends or clear filters to see more.'}
           </Text>
         ) : (
-          sections.map((section, idx) => (
-            <View key={section.key} style={styles.section}>
-              <View style={styles.sectionHead}>
-                <Text
-                  style={[
-                    styles.sectionTitle,
-                    idx === 0 && styles.sectionTitleAccent,
-                  ]}
-                >
-                  {weekendOnlyFocus
-                    ? `This weekend · ${section.label}`
-                    : section.label}
-                </Text>
-                <Text style={styles.sectionCount}>{section.trips.length}</Text>
+          <>
+            {pendingInviteTrips.length > 0 ? (
+              <View style={styles.section}>
+                <View style={styles.sectionHead}>
+                  <Text style={[styles.sectionTitle, styles.sectionTitleAccent]}>
+                    Your invites
+                  </Text>
+                  <Text style={styles.sectionCount}>
+                    {pendingInviteTrips.length}
+                  </Text>
+                </View>
+                <View style={styles.sectionLine} />
+                {pendingInviteTrips.map((trip) => (
+                  <TripCard
+                    key={`invite-${trip.id}`}
+                    trip={trip}
+                    members={trip.memberIds
+                      .map((id) => profiles[id])
+                      .filter(Boolean) as ChatProfile[]}
+                    isParticipant={false}
+                    onPress={() => {
+                      if (onOpenAlbum) onOpenAlbum(trip);
+                      else setSelectedTrip(trip);
+                    }}
+                    onFollowAlbum={() => followAlbum(trip)}
+                    onRequestJoin={() => requestJoin(trip)}
+                    onCancelRequest={() => void cancelJoin(trip)}
+                    onAcceptInvite={() => void acceptInvite(trip)}
+                    onDeclineInvite={() => void declineInvite(trip)}
+                  />
+                ))}
               </View>
-              <View style={styles.sectionLine} />
-              {section.trips.length === 0 ? (
-                <Text style={styles.empty}>
-                  None of your friends have trips this weekend yet.
-                </Text>
-              ) : (
-                section.trips.map((trip) => {
-                const isParticipant = isTripParticipant(trip, me?.id);
-                return (
-                <TripCard
-                  key={trip.id}
-                  trip={trip}
-                  members={trip.memberIds
-                    .map((id) => profiles[id])
-                    .filter(Boolean) as ChatProfile[]}
-                  isParticipant={isParticipant}
-                  onPress={() => {
-                    if (isParticipant && onOpenAlbum) onOpenAlbum(trip);
-                    else setSelectedTrip(trip);
-                  }}
-                  onFollowAlbum={() => followAlbum(trip)}
-                  onRequestJoin={() => requestJoin(trip)}
-                  onCancelRequest={() => void cancelJoin(trip)}
-                  onAcceptInvite={() => void acceptInvite(trip)}
-                />
-                );
-              })
-              )}
-            </View>
-          ))
+            ) : null}
+            {sections.map((section, idx) => (
+              <View key={section.key} style={styles.section}>
+                <View style={styles.sectionHead}>
+                  <Text
+                    style={[
+                      styles.sectionTitle,
+                      idx === 0 &&
+                        pendingInviteTrips.length === 0 &&
+                        styles.sectionTitleAccent,
+                    ]}
+                  >
+                    {weekendOnlyFocus
+                      ? `This weekend · ${section.label}`
+                      : section.label}
+                  </Text>
+                  <Text style={styles.sectionCount}>{section.trips.length}</Text>
+                </View>
+                <View style={styles.sectionLine} />
+                {section.trips.length === 0 ? (
+                  <Text style={styles.empty}>
+                    None of your friends have trips this weekend yet.
+                  </Text>
+                ) : (
+                  section.trips.map((trip) => {
+                    const isParticipant = isTripParticipant(trip, me?.id);
+                    return (
+                      <TripCard
+                        key={trip.id}
+                        trip={trip}
+                        members={trip.memberIds
+                          .map((id) => profiles[id])
+                          .filter(Boolean) as ChatProfile[]}
+                        isParticipant={isParticipant}
+                        onPress={() => {
+                          if (isParticipant && onOpenAlbum) onOpenAlbum(trip);
+                          else setSelectedTrip(trip);
+                        }}
+                        onFollowAlbum={() => followAlbum(trip)}
+                        onRequestJoin={() => requestJoin(trip)}
+                        onCancelRequest={() => void cancelJoin(trip)}
+                        onAcceptInvite={() => void acceptInvite(trip)}
+                        onDeclineInvite={() => void declineInvite(trip)}
+                      />
+                    );
+                  })
+                )}
+              </View>
+            ))}
+            {pastTrips.length > 0 ? (
+              <View style={styles.section}>
+                <View style={styles.sectionHead}>
+                  <Text style={styles.sectionTitle}>Past trips</Text>
+                  <Text style={styles.sectionCount}>{pastTrips.length}</Text>
+                </View>
+                <View style={styles.sectionLine} />
+                {pastTrips.map((trip) => {
+                  const isParticipant = isTripParticipant(trip, me?.id);
+                  return (
+                    <TripCard
+                      key={`past-${trip.id}`}
+                      trip={trip}
+                      members={trip.memberIds
+                        .map((id) => profiles[id])
+                        .filter(Boolean) as ChatProfile[]}
+                      isParticipant={isParticipant}
+                      onPress={() => {
+                        if (isParticipant && onOpenAlbum) onOpenAlbum(trip);
+                        else setSelectedTrip(trip);
+                      }}
+                      onFollowAlbum={() => followAlbum(trip)}
+                      onRequestJoin={() => requestJoin(trip)}
+                      onCancelRequest={() => void cancelJoin(trip)}
+                      onAcceptInvite={() => void acceptInvite(trip)}
+                      onDeclineInvite={() => void declineInvite(trip)}
+                    />
+                  );
+                })}
+              </View>
+            ) : null}
+          </>
         )}
       </ScrollView>
 
@@ -614,6 +730,7 @@ export function TripsScreen({
         onRequestJoin={requestJoin}
         onCancelRequest={(t) => void cancelJoin(t)}
         onAcceptInvite={(t) => void acceptInvite(t)}
+        onDeclineInvite={(t) => void declineInvite(t)}
         onSelectUser={(user) => {
           const mapped =
             getUserById(user.id) ??

@@ -291,6 +291,9 @@ export function TripAlbumScreen({
 
   const pickPhotos = async () => {
     if (pickingPhotos || uploading) return;
+    // Immediate feedback as soon as Add photos is tapped (before gallery UI).
+    setPickingPhotos(true);
+    setUploadProgress({ done: 0, total: 0 });
     try {
       const assets = await pickExtraFromLibrary(100);
       if (!assets.length) {
@@ -300,18 +303,18 @@ export function TripAlbumScreen({
         );
         return;
       }
-      // Show progress immediately after the gallery closes (no artificial wait).
-      setPickingPhotos(true);
       setUploadProgress({ done: 0, total: assets.length });
       const uris = assets
         .map((a) => (typeof a.uri === 'string' ? a.uri : ''))
         .filter(Boolean);
-      // Yield once so the overlay can paint before we touch state with many URIs.
+      // Let the overlay paint before decoding preview thumbs.
+      await new Promise<void>((r) => requestAnimationFrame(() => r()));
       await new Promise<void>((r) => requestAnimationFrame(() => r()));
       setPendingUris((prev) => {
         const room = Math.max(0, 100 - prev.length);
         return [...prev, ...uris.slice(0, room)];
       });
+      await new Promise<void>((r) => setTimeout(r, 80));
     } finally {
       setPickingPhotos(false);
       if (!uploading) setUploadProgress(null);
@@ -320,11 +323,14 @@ export function TripAlbumScreen({
 
   const confirmUpload = async () => {
     if (!trip || !pendingUris.length || uploading) return;
-    setUploading(true);
     const uris = [...pendingUris];
     const count = uris.length;
+    setUploading(true);
     setUploadProgress({ done: 0, total: count });
-    // Clear preview thumbs immediately so we don't keep bitmaps in memory
+    // Paint the uploading modal before any heavy optimize/upload work.
+    await new Promise<void>((r) => requestAnimationFrame(() => r()));
+    await new Promise<void>((r) => requestAnimationFrame(() => r()));
+    // Clear preview thumbs so we don't keep bitmaps in memory during upload.
     setPendingUris([]);
     try {
       await chatRepo.uploadTripAlbumPhotos(trip.id, uris, {
@@ -901,7 +907,8 @@ export function TripAlbumScreen({
                     showsHorizontalScrollIndicator={false}
                     contentContainerStyle={{ gap: 8 }}
                   >
-                    {pendingUris.slice(0, 8).map((uri, i) => (
+                    {/* Cap decoded thumbs — many full-res local Images caused freezes. */}
+                    {pendingUris.slice(0, 4).map((uri, i) => (
                       <View key={`${uri}-${i}`} style={styles.pendingThumbWrap}>
                         <Image
                           source={{ uri }}
@@ -920,10 +927,10 @@ export function TripAlbumScreen({
                         </Pressable>
                       </View>
                     ))}
-                    {pendingUris.length > 8 ? (
+                    {pendingUris.length > 4 ? (
                       <View style={styles.pendingMore}>
                         <Text style={styles.pendingMoreText}>
-                          +{pendingUris.length - 8}
+                          +{pendingUris.length - 4}
                         </Text>
                       </View>
                     ) : null}
@@ -1163,20 +1170,92 @@ export function TripAlbumScreen({
             {showManage ? (
               <View style={styles.manageBody}>
                 {isOwner && displayStatus !== 'past' ? (
-                  <Pressable
-                    style={styles.openJoinRow}
-                    onPress={() => void toggleOpen(!trip.openToJoin)}
-                  >
-                    <Text style={styles.openJoinLabel}>
-                      Open to join
-                      {trip.status === 'upcoming' ? ' (upcoming)' : ''}
+                  <>
+                    <Text style={styles.openJoinLabel}>Who can request</Text>
+                    <Text style={styles.inviteLabel}>
+                      Private means only invites and the invite link can join.
                     </Text>
-                    <Ionicons
-                      name={trip.openToJoin ? 'toggle' : 'toggle-outline'}
-                      size={34}
-                      color={trip.openToJoin ? colors.openJoin : colors.textMuted}
-                    />
-                  </Pressable>
+                    <View style={styles.visibilitySegment}>
+                      <Pressable
+                        style={[
+                          styles.visibilitySegItem,
+                          trip.openToJoin && styles.visibilitySegOn,
+                        ]}
+                        onPress={() => void toggleOpen(true)}
+                      >
+                        <Text
+                          style={[
+                            styles.visibilitySegText,
+                            trip.openToJoin && styles.visibilitySegTextOn,
+                          ]}
+                        >
+                          Anyone can request
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        style={[
+                          styles.visibilitySegItem,
+                          !trip.openToJoin && styles.visibilitySegOn,
+                        ]}
+                        onPress={() => void toggleOpen(false)}
+                      >
+                        <Text
+                          style={[
+                            styles.visibilitySegText,
+                            !trip.openToJoin && styles.visibilitySegTextOn,
+                          ]}
+                        >
+                          Private
+                        </Text>
+                      </Pressable>
+                    </View>
+
+                    <Text style={[styles.openJoinLabel, { marginTop: 4 }]}>
+                      Who can see this
+                    </Text>
+                    <Text style={styles.inviteLabel}>
+                      Anyone shows it on everyone’s Trips tab. Friends only limits
+                      the tab to your friends. Invite links still work either way.
+                    </Text>
+                    <View style={styles.visibilitySegment}>
+                      <Pressable
+                        style={[
+                          styles.visibilitySegItem,
+                          (trip.feedVisibility ?? 'friends') === 'anyone' &&
+                            styles.visibilitySegOn,
+                        ]}
+                        onPress={() => void setFeedVisibility('anyone')}
+                      >
+                        <Text
+                          style={[
+                            styles.visibilitySegText,
+                            (trip.feedVisibility ?? 'friends') === 'anyone' &&
+                              styles.visibilitySegTextOn,
+                          ]}
+                        >
+                          Anyone
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        style={[
+                          styles.visibilitySegItem,
+                          (trip.feedVisibility ?? 'friends') !== 'anyone' &&
+                            styles.visibilitySegOn,
+                        ]}
+                        onPress={() => void setFeedVisibility('friends')}
+                      >
+                        <Text
+                          style={[
+                            styles.visibilitySegText,
+                            (trip.feedVisibility ?? 'friends') !== 'anyone' &&
+                              styles.visibilitySegTextOn,
+                          ]}
+                        >
+                          Friends only
+                        </Text>
+                      </Pressable>
+                    </View>
+                  </>
                 ) : null}
                 {isMember ? (
                   <Pressable
@@ -1286,6 +1365,7 @@ export function TripAlbumScreen({
           ...(trip?.pendingInviteeIds ?? []),
         ]}
         inviteLink={trip ? chatRepo.tripInviteLink(trip) : null}
+        trip={trip}
         onClose={() => setInviteSheetOpen(false)}
         onConfirm={async (userIds) => {
           const failures: string[] = [];
@@ -1324,14 +1404,16 @@ export function TripAlbumScreen({
               {pickingPhotos
                 ? uploadProgress?.total
                   ? `Preparing ${uploadProgress.total} photo${uploadProgress.total === 1 ? '' : 's'}…`
-                  : 'Preparing photos…'
+                  : 'Opening photo library…'
                 : uploadProgress
                   ? `Uploading ${uploadProgress.done}/${uploadProgress.total}`
                   : 'Uploading photos…'}
             </Text>
             <Text style={styles.uploadOverlayBody}>
               {pickingPhotos
-                ? 'Almost ready — you can upload as soon as this finishes.'
+                ? uploadProgress?.total
+                  ? 'Almost ready — tap Upload when this finishes.'
+                  : 'Select photos from your library.'
                 : 'Keep the app open until this finishes.'}
             </Text>
             {(pickingPhotos || uploading) &&
@@ -1442,9 +1524,21 @@ export function TripAlbumScreen({
     if (!trip || !isOwner) return;
     try {
       await chatRepo.setTripOpenToJoin(trip.id, open);
+      setTrip({ ...trip, openToJoin: open });
       await refresh();
     } catch (e: any) {
       Alert.alert('Couldn’t update', e?.message ?? 'Try again');
+    }
+  }
+
+  async function setFeedVisibility(visibility: 'friends' | 'anyone') {
+    if (!trip || !isOwner) return;
+    try {
+      await chatRepo.setTripFeedVisibility(trip.id, visibility);
+      setTrip({ ...trip, feedVisibility: visibility });
+      await refresh();
+    } catch (e: any) {
+      Alert.alert('Couldn’t update visibility', e?.message ?? 'Try again');
     }
   }
 
@@ -1934,6 +2028,35 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   openJoinLabel: { fontFamily: fonts.bold, fontSize: 14 },
+  visibilitySegment: {
+    flexDirection: 'row',
+    backgroundColor: '#EEF2F7',
+    borderRadius: 12,
+    padding: 3,
+    gap: 2,
+  },
+  visibilitySegItem: {
+    flex: 1,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+  visibilitySegOn: {
+    backgroundColor: colors.white,
+    shadowColor: '#000',
+    shadowOpacity: 0.06,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 1,
+  },
+  visibilitySegText: {
+    fontFamily: fonts.bold,
+    fontSize: 12,
+    color: colors.textMuted,
+    textAlign: 'center',
+  },
+  visibilitySegTextOn: { color: colors.black },
   copyInviteBtn: {
     flexDirection: 'row',
     alignItems: 'center',

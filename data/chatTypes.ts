@@ -107,11 +107,16 @@ export interface TripChannel {
   destinationCountry: string;
 }
 
+/** Who sees the trip on the Friends Trips tab. Invite links still work for anyone. */
+export type TripFeedVisibility = 'friends' | 'anyone';
+
 export interface ChatTrip {
   id: string;
   ownerId: string;
   status: TripStatus;
   openToJoin: boolean;
+  /** Friends Trips tab discoverability. Default friends. */
+  feedVisibility?: TripFeedVisibility;
   destinationCity: string;
   destinationCountry: string;
   dateLabel: string;
@@ -160,6 +165,8 @@ export interface CreateTripInput {
   dateLabel?: string | null;
   description?: string | null;
   openToJoin: boolean;
+  /** Who can see this on Trips tab. Default friends. */
+  feedVisibility?: TripFeedVisibility;
   maxMembers?: number | null;
   inviteeIds: string[];
   notifyFriends: boolean;
@@ -181,6 +188,7 @@ export interface CreateTentativeTripInput {
 export interface PublishTentativeTripInput {
   tripId: string;
   openToJoin: boolean;
+  feedVisibility?: TripFeedVisibility;
   maxMembers?: number | null;
   notifyFriends: boolean;
   inviteeIds: string[];
@@ -233,6 +241,11 @@ export interface ChatMessage {
 export interface FeedPost {
   id: string;
   authorId: string;
+  /** Embedded from list_home_feed — paints names before profile hydrate. */
+  authorFirstName?: string | null;
+  authorLastName?: string | null;
+  authorFullName?: string | null;
+  authorAvatarUrl?: string | null;
   caption: string;
   locationLabel: string;
   latitude?: number | null;

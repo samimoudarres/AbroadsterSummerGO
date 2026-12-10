@@ -1775,11 +1775,11 @@ export const chatRepo = {
         if (!seen.has(t.id)) out.push(t);
       }
     }
-    // Defense in depth: show trips for people YOU friended (directed).
+    // Defense in depth: you / your invites / friends on the trip — never strangers.
     const friendIds = new Set(await this.getFriendIds());
     out = out.filter((t) => {
       if (isTripParticipant(t, me.id)) return true;
-      if (getTripDisplayStatus(t) === 'past') return true;
+      if (t.myPendingInviteId) return true;
       return t.memberIds.some((id) => friendIds.has(id));
     });
     return out;
@@ -2869,15 +2869,20 @@ export const chatRepo = {
     const me = await this.getMe();
     const total = localUris.length;
     const uploadedUrls: string[] = [];
-    // Small batches get more parallelism; big batches stay conservative for memory.
-    const CONCURRENCY = total <= 4 ? 4 : total <= 20 ? 3 : 2;
+    // Always serial optimize+upload — parallel manipulate/ArrayBuffers freeze/OOM
+    // (especially on small batches that previously used concurrency 4).
+    const CONCURRENCY = 1;
     const RPC_CHUNK = 12;
     let done = 0;
 
     const urls = await mapPool(localUris, CONCURRENCY, async (uri, i) => {
+      // Tick progress as soon as this photo starts so the bar never looks stuck.
+      opts?.onProgress?.(done, total);
       const url = await uploadAlbumPhoto(me.id, uri, i);
       done += 1;
       opts?.onProgress?.(done, total);
+      // Brief yield so the UI can paint between photos (also eases Storage rate).
+      await new Promise<void>((r) => setTimeout(r, 16));
       return url;
     });
 
@@ -3163,6 +3168,14 @@ export const chatRepo = {
           // analytics must never block friends
         }
       }
+      try {
+        const { noteFriendAddedForReview } = await import(
+          '../reviews/appStoreReview'
+        );
+        await noteFriendAddedForReview();
+      } catch {
+        // review prompt is best-effort
+      }
       return;
     }
     const { error } = await supabase!.rpc('add_friend', { p_friend_id: userId });
@@ -3182,6 +3195,14 @@ export const chatRepo = {
       } catch {
         // analytics must never block friends
       }
+    }
+    try {
+      const { noteFriendAddedForReview } = await import(
+        '../reviews/appStoreReview'
+      );
+      await noteFriendAddedForReview();
+    } catch {
+      // review prompt is best-effort
     }
   },
 
@@ -4126,6 +4147,7 @@ export const chatRepo = {
       p_max_members: input.maxMembers ?? null,
       p_notify_friends: input.notifyFriends,
       p_invitee_ids: liveInvitees,
+      p_feed_visibility: input.feedVisibility ?? 'friends',
     });
     if (error) throw error;
     const trip = await this.getTrip(input.tripId);
@@ -4175,6 +4197,7 @@ export const chatRepo = {
       p_max_members: input.maxMembers ?? null,
       p_invitee_ids: liveInvitees,
       p_notify_friends: input.notifyFriends,
+      p_feed_visibility: input.feedVisibility ?? 'friends',
     });
     if (error) throw error;
 
@@ -4449,6 +4472,24 @@ export const chatRepo = {
       liveOk = true;
     }
     await demoChat.setTripOpenToJoin(tripId, open);
+    if (liveOk) demoChat.notify();
+  },
+
+  async setTripFeedVisibility(
+    tripId: string,
+    visibility: import('../../data/chatTypes').TripFeedVisibility,
+  ) {
+    const vis = visibility === 'anyone' ? 'anyone' : 'friends';
+    let liveOk = false;
+    if ((await useLive()) && isUuid(tripId)) {
+      const { error } = await supabase!.rpc('set_trip_feed_visibility', {
+        p_trip_id: tripId,
+        p_visibility: vis,
+      });
+      if (error) throw error;
+      liveOk = true;
+    }
+    await demoChat.setTripFeedVisibility(tripId, vis);
     if (liveOk) demoChat.notify();
   },
 
@@ -5169,7 +5210,7 @@ export const chatRepo = {
               const me = await this.getMe();
               const mySemester = (me.semester || '').trim().toLowerCase();
               const extra = await this.suggestAccounts(
-                Math.max(limit, 60),
+                Math.max(limit, 24),
               );
               const seen = new Set(live.map((x) => x.profile.id));
               const pushExtra = (semesterOnly: boolean) => {
@@ -5311,11 +5352,15 @@ function mapTripFeedRow(row: any): ChatTrip {
       ...(ownerId ? [ownerId] : []),
     ]),
   ];
+  const feedVisRaw = String(
+    row.feed_visibility ?? row.feedVisibility ?? 'friends',
+  ).toLowerCase();
   return {
     id: row.id,
     ownerId,
     status: row.status,
     openToJoin: Boolean(row.open_to_join ?? row.openToJoin),
+    feedVisibility: feedVisRaw === 'anyone' ? 'anyone' : 'friends',
     destinationCity: row.destination_city ?? row.destinationCity,
     destinationCountry: row.destination_country ?? row.destinationCountry,
     dateLabel: row.date_label ?? row.dateLabel ?? '',
@@ -5457,13 +5502,19 @@ async function hydrateTrip(
     }
   }
 
+  // Members see all pending invitees; invitees still need their own invite id.
   const { data: pendingInvites } = isMember
     ? await supabase!
         .from('trip_invites')
         .select('id, invitee_id')
         .eq('trip_id', t.id)
         .eq('status', 'pending')
-    : { data: [] as any[] };
+    : await supabase!
+        .from('trip_invites')
+        .select('id, invitee_id')
+        .eq('trip_id', t.id)
+        .eq('invitee_id', meId)
+        .eq('status', 'pending');
 
   const { data: channel } = isMember
     ? await supabase!
@@ -5481,11 +5532,13 @@ async function hydrateTrip(
     (i: any) => i.invitee_id === meId,
   );
 
+  const feedVisRaw = String(t.feed_visibility ?? 'friends').toLowerCase();
   return {
     id: t.id,
     ownerId,
     status: t.status,
     openToJoin: t.open_to_join,
+    feedVisibility: feedVisRaw === 'anyone' ? 'anyone' : 'friends',
     destinationCity: t.destination_city,
     destinationCountry: t.destination_country,
     dateLabel: t.date_label ?? '',
@@ -5558,6 +5611,10 @@ function mapFeedPostRow(row: any): FeedPost {
   return {
     id: row.id,
     authorId: row.author_id,
+    authorFirstName: row.author_first_name ?? null,
+    authorLastName: row.author_last_name ?? null,
+    authorFullName: row.author_full_name ?? null,
+    authorAvatarUrl: row.author_avatar_url ?? null,
     caption: row.caption ?? '',
     locationLabel: row.location_label,
     latitude: row.latitude,
@@ -5715,6 +5772,8 @@ async function uploadAlbumPhoto(
   }
   const uri = String(localUri);
   if (uri.startsWith('http://') || uri.startsWith('https://')) return uri;
+  // Display first, then thumb — never keep two big buffers + concurrent
+  // manipulates in flight (that froze small multi-select batches).
   const pair = await optimizeLocalImagePair(uri, { preset: 'album' });
   const ext = extensionForUpload(pair.display.uri, pair.display.jpeg);
   const contentType = contentTypeForUpload(
@@ -5724,43 +5783,38 @@ async function uploadAlbumPhoto(
   const path = `${userId}/${Date.now()}-${index}.${ext}`;
   const res = await fetch(pair.display.uri);
   const buf = await res.arrayBuffer();
+  let publicUrl: string;
+  let bucket: 'album-photos' | 'post-photos' = 'album-photos';
+  let storagePath = path;
   try {
-    const publicUrl = await uploadBufferToBucket(
+    publicUrl = await uploadBufferToBucket(
       'album-photos',
       path,
       buf,
       contentType,
     );
-    if (pair.thumb) {
-      await uploadThumbSibling(
-        'album-photos',
-        path,
-        pair.thumb.uri,
-        pair.thumb.jpeg,
-        publicUrl,
-      );
-    }
-    return publicUrl;
   } catch {
     // Fallback to post-photos bucket if album bucket not migrated yet
-    const albumPath = `album/${path}`;
-    const publicUrl = await uploadBufferToBucket(
+    bucket = 'post-photos';
+    storagePath = `album/${path}`;
+    publicUrl = await uploadBufferToBucket(
       'post-photos',
-      albumPath,
+      storagePath,
       buf,
       contentType,
     );
-    if (pair.thumb) {
-      await uploadThumbSibling(
-        'post-photos',
-        albumPath,
-        pair.thumb.uri,
-        pair.thumb.jpeg,
-        publicUrl,
-      );
-    }
-    return publicUrl;
   }
+  // Drop display buffer before reading/uploading the thumb.
+  if (pair.thumb) {
+    await uploadThumbSibling(
+      bucket,
+      storagePath,
+      pair.thumb.uri,
+      pair.thumb.jpeg,
+      publicUrl,
+    );
+  }
+  return publicUrl;
 }
 
 function mapProfile(row: any): ChatProfile {

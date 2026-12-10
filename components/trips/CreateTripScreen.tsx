@@ -31,10 +31,7 @@ import { PHONE_SAFE_INSETS } from '../layout/PhoneShell';
 import { CalendarRangeModal } from './CalendarRangeModal';
 import DestinationMapPreview from './DestinationMapPreview';
 import { copyText } from '../../lib/clipboard';
-import {
-  APP_STORE_URL,
-  tripInviteHttpsLink,
-} from '../../lib/trips/inviteLinks';
+import { buildTripInviteShareMessage } from '../../lib/trips/inviteLinks';
 
 interface CreateTripScreenProps {
   onClose: () => void;
@@ -63,6 +60,9 @@ export function CreateTripScreen({ onClose, onCreated }: CreateTripScreenProps) 
   const [me, setMe] = useState<ChatProfile | null>(null);
 
   const [openToJoin, setOpenToJoin] = useState(true);
+  const [feedVisibility, setFeedVisibility] = useState<'friends' | 'anyone'>(
+    'friends',
+  );
   const [maxMembers, setMaxMembers] = useState<number | null>(null);
   const [description, setDescription] = useState('');
   const [notifyFriends, setNotifyFriends] = useState(true);
@@ -178,29 +178,29 @@ export function CreateTripScreen({ onClose, onCreated }: CreateTripScreenProps) 
       );
       return;
     }
-    let inviter = 'A friend';
-    try {
-      const me = await chatRepo.getMe();
-      inviter = me.fullName || me.firstName || inviter;
-    } catch {
-      // ignore
-    }
-    const link = tripInviteHttpsLink(pendingToken);
-    const message = [
-      `${inviter} is inviting you to join their trip on Abroadster.`,
-      '',
-      `Open the invite: ${link}`,
-      '',
-      `Don’t have Abroadster yet? Download it free: ${APP_STORE_URL}`,
-    ].join('\n');
+    const city =
+      selected?.cityName ||
+      cityQuery.trim() ||
+      'a trip';
+    const country = selected?.countryName?.trim() || '';
+    const message = buildTripInviteShareMessage({
+      trip: {
+        id: pendingToken,
+        inviteToken: pendingToken,
+        destinationCity: city,
+        destinationCountry: country,
+        dateStart: dateStart ? toLocalISODate(dateStart) : null,
+        dateEnd: dateEnd ? toLocalISODate(dateEnd) : null,
+      } as ChatTrip,
+    });
     const ok = await copyText(message);
     Alert.alert(
       ok ? 'Invite copied' : 'Trip invite',
       ok
-        ? 'Anyone with this link can open the invite in Abroadster — or download the app.'
+        ? 'Share it in Messages — friends can open Abroadster or download it from the App Store.'
         : message,
     );
-  }, [pendingToken]);
+  }, [pendingToken, selected, cityQuery, dateStart, dateEnd]);
 
   const finishCreate = async () => {
     if (!selected) {
@@ -227,6 +227,7 @@ export function CreateTripScreen({ onClose, onCreated }: CreateTripScreenProps) 
         ),
         description: description.trim() || null,
         openToJoin,
+        feedVisibility,
         maxMembers,
         inviteeIds,
         notifyFriends,
@@ -413,7 +414,10 @@ export function CreateTripScreen({ onClose, onCreated }: CreateTripScreenProps) 
           })}
         </View>
 
-        <Text style={styles.sectionEyebrow}>Visibility</Text>
+        <Text style={styles.sectionEyebrow}>Who can request</Text>
+        <Text style={styles.hint}>
+          Private means only people you invite (or who have the link) can join.
+        </Text>
         <View style={styles.segment}>
           <Pressable
             style={[styles.segmentItem, openToJoin && styles.segmentOn]}
@@ -429,6 +433,46 @@ export function CreateTripScreen({ onClose, onCreated }: CreateTripScreenProps) 
           >
             <Text style={[styles.segmentText, !openToJoin && styles.segmentTextOn]}>
               Private
+            </Text>
+          </Pressable>
+        </View>
+
+        <Text style={styles.sectionEyebrow}>Who can see this</Text>
+        <Text style={styles.hint}>
+          Controls who sees it on the Trips tab. Invite links still work for anyone
+          you share them with.
+        </Text>
+        <View style={styles.segment}>
+          <Pressable
+            style={[
+              styles.segmentItem,
+              feedVisibility === 'anyone' && styles.segmentOn,
+            ]}
+            onPress={() => setFeedVisibility('anyone')}
+          >
+            <Text
+              style={[
+                styles.segmentText,
+                feedVisibility === 'anyone' && styles.segmentTextOn,
+              ]}
+            >
+              Anyone
+            </Text>
+          </Pressable>
+          <Pressable
+            style={[
+              styles.segmentItem,
+              feedVisibility === 'friends' && styles.segmentOn,
+            ]}
+            onPress={() => setFeedVisibility('friends')}
+          >
+            <Text
+              style={[
+                styles.segmentText,
+                feedVisibility === 'friends' && styles.segmentTextOn,
+              ]}
+            >
+              Friends only
             </Text>
           </Pressable>
         </View>

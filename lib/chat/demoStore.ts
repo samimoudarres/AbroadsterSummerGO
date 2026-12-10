@@ -2872,6 +2872,8 @@ export const demoChat = {
     }
     t.status = 'planning';
     t.openToJoin = input.openToJoin;
+    t.feedVisibility =
+      input.feedVisibility === 'anyone' ? 'anyone' : 'friends';
     t.maxMembers = input.maxMembers ?? null;
     for (const inviteeId of input.inviteeIds) {
       if (inviteeId === DEMO_ME_ID) continue;
@@ -2915,6 +2917,7 @@ export const demoChat = {
       ownerId: DEMO_ME_ID,
       status: 'planning',
       openToJoin: input.openToJoin,
+      feedVisibility: input.feedVisibility === 'anyone' ? 'anyone' : 'friends',
       destinationCity: input.destinationCity.trim(),
       destinationCountry: (input.destinationCountry || '').trim(),
       dateLabel,
@@ -3253,6 +3256,19 @@ export const demoChat = {
     emit();
   },
 
+  async setTripFeedVisibility(
+    tripId: string,
+    visibility: 'friends' | 'anyone',
+  ): Promise<void> {
+    await loadDemoState();
+    const trip = state().trips.find((t) => t.id === tripId);
+    if (!trip) return;
+    if (trip.ownerId !== DEMO_ME_ID) return;
+    trip.feedVisibility = visibility === 'anyone' ? 'anyone' : 'friends';
+    await persist();
+    emit();
+  },
+
   /** Ping subscribers (e.g. after a live-only mutation). */
   notify() {
     emit();
@@ -3515,6 +3531,7 @@ export const demoChat = {
       existing.destinationCountry = trip.destinationCountry;
       existing.status = trip.status;
       existing.openToJoin = trip.openToJoin;
+      existing.feedVisibility = trip.feedVisibility ?? existing.feedVisibility;
       existing.channelId = channelId;
       existing.memberIds = [
         ...new Set([...existing.memberIds, DEMO_ME_ID, ...(trip.memberIds ?? [])]),
