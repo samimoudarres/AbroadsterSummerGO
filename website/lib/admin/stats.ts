@@ -417,7 +417,7 @@ export async function fetchHourlyActivityStats(
     const allUsers = new Set<string>();
     for (const row of rows) {
       const hour = nyHour(row.created_at);
-      perHour[hour].add(row.user_id);
+      if (hour >= 0 && hour < 24) perHour[hour].add(row.user_id);
       allUsers.add(row.user_id);
     }
 
@@ -440,7 +440,8 @@ export async function fetchHourlyActivityStats(
       peakUsers,
       trackingEnabled: true,
     };
-  } catch {
+  } catch (err) {
+    console.error('fetchHourlyActivityStats failed', err);
     return emptyHourlyStats(key);
   }
 }
