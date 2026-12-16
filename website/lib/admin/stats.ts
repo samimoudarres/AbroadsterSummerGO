@@ -1,4 +1,11 @@
 import { getSupabaseAdmin } from './supabaseAdmin';
+import {
+  addDaysToDayKey,
+  nyDayKey,
+  nyDayStartIso,
+  nyHour,
+  nyIsoDaysAgo,
+} from './time';
 
 export type SignupPoint = { date: string; count: number };
 
@@ -43,9 +50,9 @@ export type ActivityStats = {
 export type HourlyPoint = { hour: number; users: number };
 
 export type HourlyStats = {
-  date: string; // UTC date (YYYY-MM-DD) these hours belong to
-  points: HourlyPoint[]; // 24 points, hour 0-23 UTC
-  totalUsers: number; // distinct users active today (UTC)
+  date: string; // New York date (YYYY-MM-DD) these hours belong to
+  points: HourlyPoint[]; // 24 points, hour 0-23 New York
+  totalUsers: number; // distinct users active today (New York)
   peakHour: number | null;
   peakUsers: number;
   trackingEnabled: boolean;
@@ -114,14 +121,11 @@ export type DashboardStats = {
 };
 
 function isoDaysAgo(days: number) {
-  const d = new Date();
-  d.setUTCDate(d.getUTCDate() - days);
-  d.setUTCHours(0, 0, 0, 0);
-  return d.toISOString();
+  return nyIsoDaysAgo(days);
 }
 
 function dayKey(iso: string) {
-  return iso.slice(0, 10);
+  return nyDayKey(iso);
 }
 
 function buildSignupSeries(
@@ -129,14 +133,9 @@ function buildSignupSeries(
   days: number,
 ): SignupPoint[] {
   const counts = new Map<string, number>();
-  const start = new Date();
-  start.setUTCDate(start.getUTCDate() - (days - 1));
-  start.setUTCHours(0, 0, 0, 0);
-
+  const startKey = addDaysToDayKey(nyDayKey(new Date()), -(days - 1));
   for (let i = 0; i < days; i += 1) {
-    const d = new Date(start);
-    d.setUTCDate(start.getUTCDate() + i);
-    counts.set(dayKey(d.toISOString()), 0);
+    counts.set(addDaysToDayKey(startKey, i), 0);
   }
 
   for (const row of rows) {
@@ -212,14 +211,9 @@ function buildActivitySeries(
   days: number,
 ): ActivityPoint[] {
   const perDay = new Map<string, { users: Set<string>; opens: number }>();
-  const start = new Date();
-  start.setUTCDate(start.getUTCDate() - (days - 1));
-  start.setUTCHours(0, 0, 0, 0);
-
+  const startKey = addDaysToDayKey(nyDayKey(new Date()), -(days - 1));
   for (let i = 0; i < days; i += 1) {
-    const d = new Date(start);
-    d.setUTCDate(start.getUTCDate() + i);
-    perDay.set(dayKey(d.toISOString()), { users: new Set(), opens: 0 });
+    perDay.set(addDaysToDayKey(startKey, i), { users: new Set(), opens: 0 });
   }
 
   for (const row of rows) {
@@ -277,7 +271,7 @@ function isMissingActivityTable(error: { code?: string; message?: string } | nul
 async function fetchActivityStats(): Promise<ActivityStats> {
   try {
     const admin = getSupabaseAdmin();
-    // Calendar-day windows (29/6 days back from today at 00:00 UTC) so the
+    // Calendar-day windows (29/6 days back from today at midnight New York) so the
     // totals match the 30-day chart day for day.
     const since30d = isoDaysAgo(29);
     const since7d = isoDaysAgo(6);
@@ -377,10 +371,10 @@ function emptyHourlyStats(date: string): HourlyStats {
 }
 
 /**
- * Hour-by-hour active users for one UTC day, from user_activity_events.
+ * Hour-by-hour active users for one New York day, from user_activity_events.
  * Same "active" definition as the daily stats: a user counts in an hour
- * when ANY activity was recorded in that hour. Hours are UTC, matching
- * the dashboard's UTC-day convention; future hours read 0. `dateKey`
+ * when ANY activity was recorded in that hour. Hours are New York
+ * (EST/EDT), matching the dashboard's New York-day convention; future hours read 0. `dateKey`
  * defaults to today; an invalid or future date is clamped to today.
  * Never throws: if activity tracking is unavailable the intraday view
  * loads with zeroed points.
@@ -388,15 +382,15 @@ function emptyHourlyStats(date: string): HourlyStats {
 export async function fetchHourlyActivityStats(
   dateKey?: string,
 ): Promise<HourlyStats> {
-  const todayKey = dayKey(new Date().toISOString());
+  const todayKey = nyDayKey(new Date());
   const key =
     dateKey && /^\d{4}-\d{2}-\d{2}$/.test(dateKey) && dateKey <= todayKey
       ? dateKey
       : todayKey;
   try {
     const admin = getSupabaseAdmin();
-    const since = `${key}T00:00:00.000Z`;
-    const until = `${addDaysToKey(key, 1)}T00:00:00.000Z`;
+    const since = nyDayStartIso(key);
+    const until = nyDayStartIso(addDaysToKey(key, 1));
     // Paginate: the client caps a single select at 1,000 rows.
     const rows: { user_id: string; created_at: string }[] = [];
     const pageSize = 1000;
@@ -422,7 +416,7 @@ export async function fetchHourlyActivityStats(
     );
     const allUsers = new Set<string>();
     for (const row of rows) {
-      const hour = new Date(row.created_at).getUTCHours();
+      const hour = nyHour(row.created_at);
       perHour[hour].add(row.user_id);
       allUsers.add(row.user_id);
     }
@@ -504,7 +498,7 @@ const RETENTION_SINCE = '2026-10-01';
 
 /**
  * Cohort retention — the standard way consumer apps track it. Rows are
- * weekly signup cohorts (Monday-start, UTC) going back to Oct 1, 2026;
+ * weekly signup cohorts (Monday-start, New York) going back to Oct 1, 2026;
  * each cell is the share of that cohort who were active in the app N days
  * after signing up. "Active" means ANY recorded activity event that day
  * (app_open, home_feed, ...), not app_open alone: the app stopped logging
@@ -521,7 +515,7 @@ const RETENTION_SINCE = '2026-10-01';
 async function fetchRetentionStats(): Promise<RetentionStats> {
   try {
     const admin = getSupabaseAdmin();
-    const today = dayKey(new Date().toISOString());
+    const today = nyDayKey(new Date());
     const sinceUsers = isoDaysAgo(84);
     const sinceEvents = isoDaysAgo(120);
     const pageSize = 1000;

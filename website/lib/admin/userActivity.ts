@@ -1,4 +1,5 @@
 import { getSupabaseAdmin } from './supabaseAdmin';
+import { addDaysToDayKey, nyDayKey, nyIsoDaysAgo } from './time';
 
 export type DayCount = { date: string; count: number };
 
@@ -89,25 +90,18 @@ type ActivityOpenRow = {
 };
 
 function isoDaysAgo(days: number) {
-  const d = new Date();
-  d.setUTCDate(d.getUTCDate() - days);
-  d.setUTCHours(0, 0, 0, 0);
-  return d.toISOString();
+  return nyIsoDaysAgo(days);
 }
 
 function dayKey(iso: string) {
-  return iso.slice(0, 10);
+  return nyDayKey(iso);
 }
 
 function emptySeries(days: number): Map<string, number> {
   const counts = new Map<string, number>();
-  const start = new Date();
-  start.setUTCDate(start.getUTCDate() - (days - 1));
-  start.setUTCHours(0, 0, 0, 0);
+  const startKey = addDaysToDayKey(nyDayKey(new Date()), -(days - 1));
   for (let i = 0; i < days; i += 1) {
-    const d = new Date(start);
-    d.setUTCDate(start.getUTCDate() + i);
-    counts.set(dayKey(d.toISOString()), 0);
+    counts.set(addDaysToDayKey(startKey, i), 0);
   }
   return counts;
 }
