@@ -376,7 +376,11 @@ export function AdminDashboard() {
   // The hourly data on screen: today's comes with the dashboard stats;
   // a past day is fetched on demand below.
   const hourlyShown =
-    hourlyDate === todayKey ? (stats?.hourly ?? null) : hourlyByDate;
+    hourlyDate === todayKey
+      ? (stats?.hourly ?? null)
+      : hourlyByDate?.date === hourlyDate
+        ? hourlyByDate
+        : null;
   const hourlyCurrentHour =
     hourlyDate === todayKey ? currentHourNy : 23;
 
