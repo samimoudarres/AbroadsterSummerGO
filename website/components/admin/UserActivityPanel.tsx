@@ -11,6 +11,7 @@ function formatNumber(n: number) {
 function formatWhen(iso: string | null | undefined) {
   if (!iso) return '—';
   return new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York',
     month: 'short',
     day: 'numeric',
     year: 'numeric',

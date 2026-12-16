@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { DashboardStats, HourlyStats } from '@/lib/admin/stats';
 import type { UserListRow } from '@/lib/admin/userActivity';
+import { nyDayKey, nyHour } from '@/lib/admin/time';
 import { UserActivityPanel } from './UserActivityPanel';
 import styles from '../../app/admin/admin.module.css';
 
@@ -17,6 +18,7 @@ function formatNumber(n: number) {
 function formatWhen(iso: string | null | undefined) {
   if (!iso) return '—';
   return new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York',
     month: 'short',
     day: 'numeric',
     hour: 'numeric',
@@ -61,7 +63,7 @@ function shiftDateKey(key: string, days: number) {
 }
 
 /**
- * Intraday line chart: distinct active users per hour (UTC) for today.
+ * Intraday line chart: distinct active users per hour (New York) for today.
  * The line only runs up to the current hour — later hours have no data
  * yet. Hovering an hour shows its numbers in the tip line above.
  */
@@ -107,7 +109,7 @@ function HourlyLineChart({
       viewBox={`0 0 ${W} ${H}`}
       className={styles.lineChart}
       role="img"
-      aria-label="Active users per hour today, UTC"
+      aria-label="Active users per hour today, New York time"
       onMouseLeave={() => onHoverHour(null)}
     >
       {[0, 0.5, 1].map((f) => {
@@ -239,10 +241,10 @@ export function AdminDashboard() {
   const [activityView, setActivityView] = useState<'30d' | 'today'>('30d');
   const [hoveredDay, setHoveredDay] = useState<string | null>(null);
   const [hoveredHour, setHoveredHour] = useState<number | null>(null);
-  // Day the hourly view shows (UTC date). Defaults to today; a past day
+  // Day the hourly view shows (New York date). Defaults to today; a past day
   // is fetched on demand from /api/admin/hourly.
   const [hourlyDate, setHourlyDate] = useState(() =>
-    new Date().toISOString().slice(0, 10),
+    nyDayKey(new Date()),
   );
   const [hourlyByDate, setHourlyByDate] = useState<HourlyStats | null>(null);
   const [hourlyLoading, setHourlyLoading] = useState(false);
@@ -330,15 +332,14 @@ export function AdminDashboard() {
     );
   }, [stats, hoveredDay]);
 
-  // Current UTC hour, from the data's own fetch time so it stays in sync
-  // with the hourly buckets (which are UTC).
-  const currentHourUtc = stats
-    ? new Date(stats.generatedAt).getUTCHours()
-    : new Date().getUTCHours();
+  // Current New York hour, from the data's own fetch time so it stays in
+  // sync with the hourly buckets (which are New York).
+  const currentHourNy = stats
+    ? nyHour(stats.generatedAt)
+    : nyHour(new Date());
 
-  // Today's UTC date, from the backend's own hourly data when loaded.
-  const todayKey =
-    stats?.hourly.date ?? new Date().toISOString().slice(0, 10);
+  // Today's New York date, from the backend's own hourly data when loaded.
+  const todayKey = stats?.hourly.date ?? nyDayKey(new Date());
   // Earliest day with activity data — the date picker goes back this far.
   const hourlyMin =
     stats?.retention.trackingStart ??
@@ -349,7 +350,7 @@ export function AdminDashboard() {
   const hourlyShown =
     hourlyDate === todayKey ? (stats?.hourly ?? null) : hourlyByDate;
   const hourlyCurrentHour =
-    hourlyDate === todayKey ? currentHourUtc : 23;
+    hourlyDate === todayKey ? currentHourNy : 23;
 
   const hoveredHourlyPoint = useMemo(() => {
     if (!hourlyShown || hoveredHour === null) return null;
@@ -566,7 +567,7 @@ export function AdminDashboard() {
                   {stats.activity.trackingEnabled
                     ? activityView === 'today'
                       ? hourlyShown
-                        ? `${formatNumber(hourlyShown.totalUsers)} users active ${hourlyDate === todayKey ? 'today so far' : `on ${formatDay(hourlyDate)}`}${hourlyShown.peakHour !== null ? ` · peak ${formatHour(hourlyShown.peakHour)} UTC with ${formatNumber(hourlyShown.peakUsers)} users` : ''} · hours in UTC`
+                        ? `${formatNumber(hourlyShown.totalUsers)} users active ${hourlyDate === todayKey ? 'today so far' : `on ${formatDay(hourlyDate)}`}${hourlyShown.peakHour !== null ? ` · peak ${formatHour(hourlyShown.peakHour)} ET with ${formatNumber(hourlyShown.peakUsers)} users` : ''} · hours in ET (New York)`
                         : 'Loading that day…'
                       : `${formatNumber(stats.activity.active30d)} users were active in the last 30 days · ${formatNumber(stats.activity.opens30d)} app opens logged${peakActivity ? ` · peak ${formatDay(peakActivity.date)} with ${formatNumber(peakActivity.value)} ${peakActivity.label}` : ''}`
                     : 'App-open tracking is not available yet — no activity data in Supabase.'}
@@ -661,9 +662,9 @@ export function AdminDashboard() {
                   : hourlyError
                     ? 'Could not load that day — try picking it again.'
                     : hoveredHourlyPoint
-                      ? `${formatHour(hoveredHourlyPoint.hour)} UTC — ${formatNumber(hoveredHourlyPoint.users)} active users`
+                      ? `${formatHour(hoveredHourlyPoint.hour)} ET — ${formatNumber(hoveredHourlyPoint.users)} active users`
                       : hourlyShown?.peakHour !== null && hourlyShown
-                        ? `Hover the line to see each hour — peak: ${formatHour(hourlyShown.peakHour)} UTC (${formatNumber(hourlyShown.peakUsers)} users)`
+                        ? `Hover the line to see each hour — peak: ${formatHour(hourlyShown.peakHour)} ET (${formatNumber(hourlyShown.peakUsers)} users)`
                         : 'Hover the line to see each hour.'
                 : hoveredActivity
                   ? `${formatDay(hoveredActivity.date)} — ${formatNumber(hoveredActivity.activeUsers)} active users · ${formatNumber(hoveredActivity.opens)} opens`
