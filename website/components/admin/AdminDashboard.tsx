@@ -98,7 +98,7 @@ function HourlyLineChart({
     visible.length > 0
       ? `${line} L${x(visible[visible.length - 1].hour).toFixed(1)},${y(0).toFixed(1)} L${x(visible[0].hour).toFixed(1)},${y(0).toFixed(1)} Z`
       : '';
-  const peak = points.reduce(
+  const peak = visible.reduce(
     (best, p) => (p.users > best.users ? p : best),
     { hour: -1, users: 0 },
   );
@@ -148,6 +148,34 @@ function HourlyLineChart({
           {formatHour(hour)}
         </text>
       ))}
+      {currentHour < 23 ? (
+        <g>
+          <rect
+            x={x(currentHour)}
+            y={padT}
+            width={W - padR - x(currentHour)}
+            height={plotH}
+            fill="rgba(23,88,100,0.05)"
+          />
+          <line
+            x1={x(currentHour)}
+            x2={x(currentHour)}
+            y1={padT}
+            y2={padT + plotH}
+            stroke="rgba(23,88,100,0.4)"
+            strokeWidth={1}
+            strokeDasharray="3 3"
+          />
+          <text
+            x={x(currentHour) + 5}
+            y={padT + 11}
+            fontSize={10}
+            fill="#4a5c64"
+          >
+            now
+          </text>
+        </g>
+      ) : null}
       {area ? <path d={area} fill="rgba(47,143,157,0.12)" /> : null}
       {line ? (
         <path
@@ -190,7 +218,7 @@ function HourlyLineChart({
           />
         </g>
       ) : null}
-      {points.map((p) => (
+      {visible.map((p) => (
         <rect
           key={p.hour}
           x={padL + (p.hour / 24) * plotW}
