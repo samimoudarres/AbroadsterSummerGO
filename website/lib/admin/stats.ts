@@ -481,8 +481,9 @@ function daysBetween(fromKey: string, toKey: string) {
 }
 
 function addDaysToKey(key: string, days: number) {
-  const d = new Date(parseDayKey(key) + days * 24 * 60 * 60 * 1000);
-  return dayKey(d.toISOString());
+  // Pure calendar arithmetic on the key itself; do NOT run this through
+  // dayKey()/nyDayKey(), which would shift it back a day in New York.
+  return addDaysToDayKey(key, days);
 }
 
 function mondayKey(key: string) {
