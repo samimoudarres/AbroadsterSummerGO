@@ -6,6 +6,7 @@ import { SITE } from '@/lib/site';
 import styles from '../contact/contact.module.css';
 
 export const metadata: Metadata = {
+  alternates: { canonical: '/support' },
   title: 'Support',
   description:
     'Get help with Abroadster: account support, delete account, privacy, and contact the team.',
