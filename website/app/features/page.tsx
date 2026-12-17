@@ -7,6 +7,7 @@ import { FEATURES, SITE } from '@/lib/site';
 import styles from './features.module.css';
 
 export const metadata: Metadata = {
+  alternates: { canonical: '/features' },
   title: 'How it works',
   description:
     'Map, trips, albums, chats, stamps, and profiles. How Abroadster works.',
