@@ -4,6 +4,7 @@ import { Reveal } from '@/components/Reveal';
 import styles from './contact.module.css';
 
 export const metadata: Metadata = {
+  alternates: { canonical: '/contact' },
   title: 'Contact',
   description: 'Get in touch with the Abroadster team.',
 };
