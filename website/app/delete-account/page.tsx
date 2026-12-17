@@ -3,6 +3,7 @@ import Link from 'next/link';
 import styles from '@/components/legal.module.css';
 
 export const metadata: Metadata = {
+  alternates: { canonical: '/delete-account' },
   title: 'Delete your account',
   description:
     'How to delete your Abroadster account and associated data from the app or by email.',
