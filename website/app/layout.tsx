@@ -34,7 +34,8 @@ export const metadata: Metadata = {
   },
   description:
     'Abroadster is the social map for students studying abroad. Find classmates nearby, plan trips, share albums, and stay in touch.',
-  alternates: { canonical: SITE.siteUrl },
+  // No canonical here: it would be inherited by every page and mark
+  // them all as duplicates of the homepage. Each page sets its own.
   openGraph: {
     title: `${SITE.name} · ${SITE.tagline}`,
     description: 'See where everyone’s traveling and join the adventure.',

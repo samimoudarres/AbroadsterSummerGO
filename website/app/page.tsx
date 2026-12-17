@@ -4,6 +4,11 @@ import { Phone } from '@/components/Phone';
 import { Reveal } from '@/components/Reveal';
 import { FEATURES, SITE } from '@/lib/site';
 import styles from './home.module.css';
+import type { Metadata } from 'next';
+
+export const metadata: Metadata = {
+  alternates: { canonical: '/' },
+};
 
 const DESTINATIONS = [
   'Paris',
