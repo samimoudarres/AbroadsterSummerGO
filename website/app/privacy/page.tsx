@@ -7,6 +7,7 @@ import {
 } from '@/lib/legal/privacy';
 
 export const metadata: Metadata = {
+  alternates: { canonical: '/privacy' },
   title: 'Privacy Policy',
   description:
     'Abroadster Privacy Policy: how we collect, use, and protect your information.',
