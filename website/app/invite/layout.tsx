@@ -3,6 +3,7 @@ import { SITE } from '../../lib/site';
 
 /** Trip invite smart-link previews use the teal A app icon (not the wordmark). */
 export const metadata: Metadata = {
+  robots: { index: false, follow: false },
   title: 'Trip invite',
   description: 'Open this trip invite in Abroadster, or get the app on the App Store.',
   openGraph: {
