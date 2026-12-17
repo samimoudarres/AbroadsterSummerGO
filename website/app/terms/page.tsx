@@ -7,6 +7,7 @@ import {
 } from '@/lib/legal/terms';
 
 export const metadata: Metadata = {
+  alternates: { canonical: '/terms' },
   title: 'Terms of Use',
   description: 'Abroadster Terms of Use for the Abroadster mobile and web app.',
 };
