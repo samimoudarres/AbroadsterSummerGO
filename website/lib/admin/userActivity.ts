@@ -6,6 +6,7 @@ export type DayCount = { date: string; count: number };
 export type UserListRow = {
   id: string;
   name: string;
+  avatarUrl: string | null;
   school: string;
   program: string;
   createdAt: string;
@@ -258,6 +259,7 @@ export async function fetchUsersActivityList(): Promise<UserListRow[]> {
   let profiles: {
     id: string;
     full_name: string | null;
+    avatar_url?: string | null;
     home_university: string | null;
     study_abroad_program: string | null;
     created_at: string;
@@ -268,7 +270,7 @@ export async function fetchUsersActivityList(): Promise<UserListRow[]> {
     const withActive = await admin
       .from('profiles')
       .select(
-        'id, full_name, home_university, study_abroad_program, created_at, last_active_at',
+        'id, full_name, avatar_url, home_university, study_abroad_program, created_at, last_active_at',
       )
       .order('created_at', { ascending: false })
       .limit(200);
@@ -276,7 +278,7 @@ export async function fetchUsersActivityList(): Promise<UserListRow[]> {
       const fallback = await admin
         .from('profiles')
         .select(
-          'id, full_name, home_university, study_abroad_program, created_at',
+          'id, full_name, avatar_url, home_university, study_abroad_program, created_at',
         )
         .order('created_at', { ascending: false })
         .limit(200);
@@ -352,6 +354,7 @@ export async function fetchUsersActivityList(): Promise<UserListRow[]> {
   return profiles.map((p) => ({
     id: p.id,
     name: p.full_name || 'User',
+    avatarUrl: p.avatar_url ?? null,
     school: p.home_university || '—',
     program: p.study_abroad_program || '—',
     createdAt: p.created_at,
