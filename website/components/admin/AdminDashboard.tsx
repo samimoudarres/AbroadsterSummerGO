@@ -257,6 +257,18 @@ function StatCard({
   );
 }
 
+function UserAvatar({ name, avatarUrl }: { name: string; avatarUrl: string | null }) {
+  const [failed, setFailed] = useState(false);
+  const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('') || '?';
+  if (!avatarUrl || failed) return <span className={styles.avatarFallback} aria-hidden="true">{initials}</span>;
+  return (
+    // Plain img, lazy + async: only rows near the viewport load, browser
+    // caches after first view. No extra backend queries.
+    // eslint-disable-next-line @next/next/no-img-element
+    <img className={styles.avatarImg} src={avatarUrl} alt="" width={28} height={28} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
+  );
+}
+
 export function AdminDashboard() {
   const router = useRouter();
   const [stats, setStats] = useState<DashboardStats | null>(null);
@@ -923,7 +935,10 @@ export function AdminDashboard() {
                           className={styles.linkBtn}
                           onClick={() => setSelectedUserId(row.id)}
                         >
-                          {row.name}
+                          <span className={styles.userCell}>
+                            <UserAvatar name={row.name} avatarUrl={row.avatarUrl} />
+                            {row.name}
+                          </span>
                         </button>
                       </td>
                       <td>{row.school}</td>
