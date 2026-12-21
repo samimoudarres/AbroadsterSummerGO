@@ -630,6 +630,31 @@ async function fetchRetentionStats(): Promise<RetentionStats> {
   }
 }
 
+/**
+ * Page through profiles for one field. PostgREST caps a single select at
+ * 1,000 rows; the unpaged signup query (ascending) silently dropped the
+ * newest signups once the 30-day window passed 1,000, zeroing today's bar.
+ */
+async function fetchProfileFieldRows(
+  field: 'created_at' | 'home_university' | 'study_abroad_program',
+  since?: string,
+): Promise<Record<string, unknown>[]> {
+  const admin = getSupabaseAdmin();
+  const rows: Record<string, unknown>[] = [];
+  const pageSize = 1000;
+  for (let from = 0; ; from += pageSize) {
+    let query = admin.from('profiles').select(field);
+    if (since) query = query.gte('created_at', since);
+    const { data, error } = await query
+      .order('id', { ascending: true })
+      .range(from, from + pageSize - 1);
+    if (error) throw error;
+    rows.push(...((data ?? []) as Record<string, unknown>[]));
+    if ((data ?? []).length < pageSize) break;
+  }
+  return rows;
+}
+
 export async function fetchDashboardStats(): Promise<DashboardStats> {
   const admin = getSupabaseAdmin();
   // Calendar-day windows so the card totals match the 30-day chart exactly
@@ -666,18 +691,14 @@ export async function fetchDashboardStats(): Promise<DashboardStats> {
     countRowsGte('profiles', 'created_at', since24h),
     countRowsGte('profiles', 'created_at', since7d),
     countRowsGte('profiles', 'created_at', since30d),
-    admin
-      .from('profiles')
-      .select('created_at')
-      .gte('created_at', since30d)
-      .order('created_at', { ascending: true }),
+    fetchProfileFieldRows('created_at', since30d),
     admin
       .from('profiles')
       .select('id, full_name, home_university, study_abroad_program, created_at')
       .order('created_at', { ascending: false })
       .limit(12),
-    admin.from('profiles').select('home_university'),
-    admin.from('profiles').select('study_abroad_program'),
+    fetchProfileFieldRows('home_university'),
+    fetchProfileFieldRows('study_abroad_program'),
     countRows('trips'),
     countRowsIn('trips', 'status', ['upcoming', 'planning']),
     countRows('posts'),
@@ -698,10 +719,7 @@ export async function fetchDashboardStats(): Promise<DashboardStats> {
     fetchRetentionStats(),
   ]);
 
-  if (signupRows.error) throw signupRows.error;
   if (recentProfiles.error) throw recentProfiles.error;
-  if (schoolRows.error) throw schoolRows.error;
-  if (programRows.error) throw programRows.error;
   if (recentReports.error) throw recentReports.error;
 
   return {
@@ -711,7 +729,7 @@ export async function fetchDashboardStats(): Promise<DashboardStats> {
       last24h: users24h,
       last7d: users7d,
       last30d: users30d,
-      signupsByDay: buildSignupSeries(signupRows.data ?? [], 30),
+      signupsByDay: buildSignupSeries(signupRows as { created_at: string }[], 30),
       recent: (recentProfiles.data ?? []).map((p) => ({
         id: p.id,
         name: p.full_name,
@@ -719,8 +737,8 @@ export async function fetchDashboardStats(): Promise<DashboardStats> {
         program: p.study_abroad_program,
         createdAt: p.created_at,
       })),
-      topSchools: rankField(schoolRows.data ?? [], 'home_university'),
-      topPrograms: rankField(programRows.data ?? [], 'study_abroad_program'),
+      topSchools: rankField(schoolRows, 'home_university'),
+      topPrograms: rankField(programRows, 'study_abroad_program'),
     },
     activity,
     hourly,
