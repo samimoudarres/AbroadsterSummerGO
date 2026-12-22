@@ -20,7 +20,7 @@ export default function PrivacyPage() {
       effective={PRIVACY_POLICY_EFFECTIVE}
       sections={PRIVACY_POLICY_SECTIONS}
       otherHref="/terms"
-      otherLabel="Terms of Use"
+      otherLabel="Terms of Service"
     />
   );
 }
