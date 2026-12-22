@@ -11,6 +11,7 @@ const links = [
   { href: '/features', label: 'How it works' },
   { href: '/#about', label: 'About' },
   { href: '/contact', label: 'Contact' },
+  { href: '/privacy', label: 'Privacy' },
 ];
 
 export function Nav() {
@@ -33,12 +34,7 @@ export function Nav() {
 
         <nav className={styles.pill} aria-label="Primary">
           {links.map((l) => {
-            const active =
-              l.href === '/features'
-                ? pathname === '/features'
-                : l.href === '/contact'
-                  ? pathname === '/contact'
-                  : false;
+            const active = l.href !== '/#about' && pathname === l.href;
             return (
               <Link
                 key={l.href}

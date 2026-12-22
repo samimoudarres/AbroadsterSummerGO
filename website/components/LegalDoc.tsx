@@ -22,9 +22,12 @@ export function LegalDoc({
       <p className={styles.meta}>
         Effective / Last updated: {effective}
         {' · '}
-        <a href={otherHref}>{otherLabel}</a>
-        {' · '}
         <a href="mailto:Sami@abroadster.org">Sami@abroadster.org</a>
+      </p>
+      <p className={styles.otherDoc}>
+        <a href={otherHref} className={styles.otherButton}>
+          {otherLabel}
+        </a>
       </p>
       {sections.map((s) => (
         <section key={s.heading} className={styles.section}>

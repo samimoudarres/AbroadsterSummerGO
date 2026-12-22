@@ -21,7 +21,7 @@
 }
 
 .meta {
-  margin: 0 0 1.25rem;
+  margin: 0 0 0.85rem;
   color: var(--muted);
   font-size: 0.98rem;
   line-height: 1.45;
@@ -31,6 +31,29 @@
   color: var(--teal);
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+.otherDoc {
+  margin: 0 0 1.25rem;
+}
+
+.otherButton {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0.65rem 1rem;
+  border: 1px solid rgba(23, 88, 100, 0.28);
+  border-radius: 999px;
+  background: rgba(23, 88, 100, 0.06);
+  color: var(--teal-deep);
+  font-weight: 650;
+  line-height: 1;
+  text-decoration: none;
+}
+
+.otherButton:hover {
+  background: rgba(23, 88, 100, 0.12);
+  text-decoration: none;
 }
 
 .section {
