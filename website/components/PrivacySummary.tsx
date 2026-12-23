@@ -5,8 +5,11 @@ const cards = [
   {
     title: 'A student community, verified',
     body: 'You can verify your student status with your school email. It helps you connect with students from your school and program.',
-    image: '/phones/profile.png',
-    alt: 'Abroadster student profile screen',
+    image: '/privacy/student-verification.png',
+    alt: 'Verified Abroadster student badge',
+    wideImage: true,
+    width: 720,
+    height: 784,
   },
   {
     title: 'Your map. Your comfort level.',
@@ -20,12 +23,17 @@ const cards = [
     image: '/privacy/location-privacy.png',
     alt: 'Abroadster location privacy settings',
     wideImage: true,
+    width: 610,
+    height: 542,
   },
   {
     title: 'Share with intention',
     body: 'Your profile, posts, trips, messages, and map presence follow the audience and privacy choices you select. Private trip albums can stay limited to trip members.',
-    image: '/phones/album.png',
-    alt: 'Abroadster private trip album screen',
+    image: '/privacy/trip-privacy-controls.jpg',
+    alt: 'Abroadster trip controls for who can request and who can see a trip',
+    wideImage: true,
+    width: 1179,
+    height: 895,
   },
 ];
 
@@ -36,7 +44,7 @@ export function PrivacySummary() {
         <div className={styles.heroCopy}>
           <p className={styles.eyebrow}>Abroadster · Your account, your choices</p>
           <h1 id="privacy-summary-title" className={styles.title}>
-            Your Privacy &amp; Security
+            Privacy &amp; Security
           </h1>
           <p className={styles.lead}>
             Meet people, make plans, and explore abroad with clear choices about
@@ -74,8 +82,8 @@ export function PrivacySummary() {
               <Image
                 src={card.image}
                 alt={card.alt}
-                width={card.wideImage ? 610 : 1125}
-                height={card.wideImage ? 542 : 1998}
+                width={card.width ?? 1125}
+                height={card.height ?? 1998}
                 className={styles.shotImage}
                 sizes="(max-width: 700px) 42vw, 220px"
               />
