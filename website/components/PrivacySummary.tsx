@@ -4,7 +4,7 @@ import styles from './PrivacySummary.module.css';
 const cards = [
   {
     title: 'A student community, verified',
-    body: 'You can verify your student status with your school email. It helps you connect with students from your school and program.',
+    body: "Users can verify their student status using their school's .edu email address. Verification badges help students see who they can trust.",
     image: '/privacy/student-verification.png',
     alt: 'Verified Abroadster student badge',
     wideImage: true,
@@ -13,7 +13,7 @@ const cards = [
   },
   {
     title: 'Your map. Your comfort level.',
-    body: 'Only mutual friends can see your map pin. You choose whether it is precise, city area only, or hidden.',
+    body: 'Users can see the city you are studying in, but only approved mutual friends can see your actual location pin. You get to decide the precision of your location sharing: precise, city-level only, or hidden.',
     image: '/phones/map.png',
     alt: 'Abroadster map screen in Paris',
   },
@@ -42,7 +42,7 @@ export function PrivacySummary() {
     <section className={`wrap ${styles.summary}`} aria-labelledby="privacy-summary-title">
       <div className={styles.hero}>
         <div className={styles.heroCopy}>
-          <p className={styles.eyebrow}>Abroadster · Your account, your choices</p>
+          <p className={styles.eyebrow}>Your account, your choices</p>
           <h1 id="privacy-summary-title" className={styles.title}>
             Privacy &amp; Security
           </h1>
@@ -102,7 +102,7 @@ export function PrivacySummary() {
             <span>Delete account</span>
           </div>
           <div className={styles.cardCopy}>
-            <h2>Tools to help you feel in control</h2>
+            <h2>Moderation tools to help ensure student safety</h2>
             <p>
               Report users or content, block accounts, manage permissions, and
               delete your account from Settings.
