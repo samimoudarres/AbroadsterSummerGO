@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { LegalDoc } from '@/components/LegalDoc';
+import { PrivacySummary } from '@/components/PrivacySummary';
 import {
   PRIVACY_POLICY_EFFECTIVE,
   PRIVACY_POLICY_SECTIONS,
@@ -15,12 +16,17 @@ export const metadata: Metadata = {
 
 export default function PrivacyPage() {
   return (
-    <LegalDoc
-      title={PRIVACY_POLICY_TITLE}
-      effective={PRIVACY_POLICY_EFFECTIVE}
-      sections={PRIVACY_POLICY_SECTIONS}
-      otherHref="/terms"
-      otherLabel="Terms of Service"
-    />
+    <>
+      <PrivacySummary />
+      <div id="full-policy">
+        <LegalDoc
+          title={PRIVACY_POLICY_TITLE}
+          effective={PRIVACY_POLICY_EFFECTIVE}
+          sections={PRIVACY_POLICY_SECTIONS}
+          otherHref="/terms"
+          otherLabel="Terms of Service"
+        />
+      </div>
+    </>
   );
 }
