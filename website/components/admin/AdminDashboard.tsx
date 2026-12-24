@@ -274,6 +274,9 @@ export function AdminDashboard() {
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [users, setUsers] = useState<UserListRow[]>([]);
   const [userQuery, setUserQuery] = useState('');
+  const [searchUsers, setSearchUsers] = useState<UserListRow[] | null>(null);
+  const [userSearchLoading, setUserSearchLoading] = useState(false);
+  const [userSearchError, setUserSearchError] = useState('');
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
   const [activitySeries, setActivitySeries] = useState<'users' | 'opens'>(
     'users',
@@ -462,16 +465,55 @@ export function AdminDashboard() {
     return stats.retention.curve.find((p) => p.day === hoveredCurveDay) ?? null;
   }, [stats, hoveredCurveDay]);
 
-  const filteredUsers = useMemo(() => {
-    const q = userQuery.trim().toLowerCase();
-    if (!q) return users;
-    return users.filter(
-      (u) =>
-        u.name.toLowerCase().includes(q) ||
-        u.school.toLowerCase().includes(q) ||
-        u.program.toLowerCase().includes(q),
-    );
-  }, [users, userQuery]);
+  // Search all users server-side. Debounced, aborted when superseded, and
+  // capped at 50 returned matches by the API to protect backend rate limits.
+  useEffect(() => {
+    const q = userQuery.trim();
+    if (q.length < 2) {
+      setSearchUsers(null);
+      setUserSearchLoading(false);
+      setUserSearchError('');
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      setUserSearchLoading(true);
+      setUserSearchError('');
+      fetch(`/api/admin/users?q=${encodeURIComponent(q)}`, {
+        cache: 'no-store',
+        signal: controller.signal,
+      })
+        .then(async (res) => {
+          if (res.status === 401) {
+            router.replace('/admin/login');
+            return;
+          }
+          const data = (await res.json()) as {
+            ok?: boolean;
+            users?: UserListRow[];
+            error?: string;
+          };
+          if (!res.ok || !data.ok || !data.users) {
+            throw new Error(data.error || 'User search failed.');
+          }
+          setSearchUsers(data.users);
+        })
+        .catch((err: unknown) => {
+          if (err instanceof DOMException && err.name === 'AbortError') return;
+          setSearchUsers([]);
+          setUserSearchError('Could not search users. Try again.');
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setUserSearchLoading(false);
+        });
+    }, 350);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [userQuery, router]);
+
+  const filteredUsers = userQuery.trim().length >= 2 ? (searchUsers ?? []) : users;
 
   async function onLogout() {
     await fetch('/api/admin/logout', { method: 'POST' });
@@ -901,7 +943,7 @@ export function AdminDashboard() {
               <input
                 className={styles.searchInput}
                 type="search"
-                placeholder="Search name, school, program…"
+                placeholder="Search all users by name, school, program…"
                 value={userQuery}
                 onChange={(e) => setUserQuery(e.target.value)}
                 aria-label="Search users"
@@ -954,7 +996,11 @@ export function AdminDashboard() {
                 </tbody>
               </table>
             </div>
-            {filteredUsers.length === 0 ? (
+            {userSearchLoading ? (
+              <p className={styles.empty}>Searching all users…</p>
+            ) : userSearchError ? (
+              <p className={styles.empty}>{userSearchError}</p>
+            ) : filteredUsers.length === 0 ? (
               <p className={styles.empty}>No users match that search.</p>
             ) : null}
           </section>
