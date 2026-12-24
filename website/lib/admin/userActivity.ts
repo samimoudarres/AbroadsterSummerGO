@@ -251,7 +251,7 @@ function countMap(
   return m;
 }
 
-export async function fetchUsersActivityList(): Promise<UserListRow[]> {
+export async function fetchUsersActivityList(query = ''): Promise<UserListRow[]> {
   const admin = getSupabaseAdmin();
   const since7d = isoDaysAgo(7);
   const hasActivity = await tableExists('user_activity_events');
@@ -267,21 +267,33 @@ export async function fetchUsersActivityList(): Promise<UserListRow[]> {
   }[] = [];
 
   {
-    const withActive = await admin
+    // Search the full profiles table server-side, but return at most 50
+    // matches so typing in the dashboard never pulls the whole roster or
+    // its activity counts. Strip PostgREST pattern/control characters.
+    const term = query.trim().replace(/[%_,()\\]/g, ' ').replace(/\s+/g, ' ').slice(0, 80);
+    const pattern = term ? `%${term}%` : '';
+    const searchFilter = pattern
+      ? `full_name.ilike.${pattern},home_university.ilike.${pattern},study_abroad_program.ilike.${pattern}`
+      : '';
+    let withActiveQuery = admin
       .from('profiles')
       .select(
         'id, full_name, avatar_url, home_university, study_abroad_program, created_at, last_active_at',
       )
       .order('created_at', { ascending: false })
-      .limit(200);
+      .limit(50);
+    if (searchFilter) withActiveQuery = withActiveQuery.or(searchFilter);
+    const withActive = await withActiveQuery;
     if (withActive.error) {
-      const fallback = await admin
+      let fallbackQuery = admin
         .from('profiles')
         .select(
           'id, full_name, avatar_url, home_university, study_abroad_program, created_at',
         )
         .order('created_at', { ascending: false })
-        .limit(200);
+        .limit(50);
+      if (searchFilter) fallbackQuery = fallbackQuery.or(searchFilter);
+      const fallback = await fallbackQuery;
       if (fallback.error) throw fallback.error;
       profiles = fallback.data ?? [];
     } else {
@@ -292,14 +304,14 @@ export async function fetchUsersActivityList(): Promise<UserListRow[]> {
   const ids = profiles.map((p) => p.id);
   if (!ids.length) return [];
 
-  const [posts, stamps, messages, pushTokens, activityRows, authUsers] =
+  const [posts, stamps, messages, pushTokens, activityRows] =
     await Promise.all([
-      admin.from('posts').select('author_id').in('author_id', ids),
-      admin.from('post_stamps').select('user_id').in('user_id', ids),
+      fetchAllIn('posts', 'author_id, created_at', 'author_id', ids),
+      fetchAllIn('post_stamps', 'user_id, created_at', 'user_id', ids),
       // Paged: message counts are unbounded and a single select caps
       // at 1,000 rows.
       fetchAllIn('messages', 'sender_id, created_at', 'sender_id', ids),
-      admin.from('user_push_tokens').select('user_id').in('user_id', ids),
+      admin.from('user_push_tokens').select('user_id').in('user_id', ids).limit(1000),
       hasActivity
         ? fetchAllIn(
             'user_activity_events',
@@ -311,14 +323,10 @@ export async function fetchUsersActivityList(): Promise<UserListRow[]> {
         : Promise.resolve(
             [] as { user_id: string; created_at: string }[],
           ),
-      admin.auth.admin.listUsers({ page: 1, perPage: 200 }),
     ]);
 
-  if (posts.error) throw posts.error;
-  if (stamps.error) throw stamps.error;
   // Paged fetches never fail the whole roster on a missing table.
   const messageRows = messages as unknown as { sender_id: string }[];
-  if (pushTokens.error) throw pushTokens.error;
   // Activity table is optional — never fail the whole roster on it.
   const activityRowsData = activityRows as unknown as {
     user_id: string;
@@ -326,11 +334,11 @@ export async function fetchUsersActivityList(): Promise<UserListRow[]> {
   }[];
 
   const postCounts = countMap(
-    (posts.data ?? []) as Record<string, string>[],
+    posts as Record<string, string>[],
     'author_id',
   );
   const stampCounts = countMap(
-    (stamps.data ?? []) as Record<string, string>[],
+    stamps as Record<string, string>[],
     'user_id',
   );
   const messageCounts = countMap(
@@ -346,11 +354,8 @@ export async function fetchUsersActivityList(): Promise<UserListRow[]> {
     days.add(dayKey(row.created_at));
     activeDaysByUser.set(row.user_id, days);
   }
+  if (pushTokens.error) throw pushTokens.error;
   const pushSet = new Set((pushTokens.data ?? []).map((r) => r.user_id));
-  const signInById = new Map(
-    (authUsers.data?.users ?? []).map((u) => [u.id, u.last_sign_in_at ?? null]),
-  );
-
   return profiles.map((p) => ({
     id: p.id,
     name: p.full_name || 'User',
@@ -359,7 +364,7 @@ export async function fetchUsersActivityList(): Promise<UserListRow[]> {
     program: p.study_abroad_program || '—',
     createdAt: p.created_at,
     lastActiveAt: p.last_active_at ?? null,
-    lastSignInAt: signInById.get(p.id) ?? null,
+    lastSignInAt: null,
     posts: postCounts.get(p.id) ?? 0,
     stampsGiven: stampCounts.get(p.id) ?? 0,
     messages: messageCounts.get(p.id) ?? 0,
