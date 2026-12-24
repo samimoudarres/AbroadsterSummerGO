@@ -5,13 +5,14 @@ import { fetchUsersActivityList } from '@/lib/admin/userActivity';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(request: Request) {
   if (!(await isAdminAuthenticated())) {
     return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
   }
 
   try {
-    const users = await fetchUsersActivityList();
+    const query = new URL(request.url).searchParams.get('q')?.slice(0, 80) ?? '';
+    const users = await fetchUsersActivityList(query);
     return NextResponse.json({ ok: true, users });
   } catch (err) {
     const message =
