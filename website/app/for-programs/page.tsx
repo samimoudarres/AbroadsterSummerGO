@@ -18,6 +18,29 @@ const STATS = [
   { value: '1,600+', label: 'Study abroad programs already listed', tone: 'teal' },
 ] as const;
 
+const BLANK_DETAILS = [
+  { title: 'Location', value: 'Barcelona, Spain', empty: false, icon: 'M12 21s6-5.2 6-10a6 6 0 10-12 0c0 4.8 6 10 6 10zm0-8.2a1.8 1.8 0 110-3.6 1.8 1.8 0 010 3.6z' },
+  { title: 'Program Cost', value: 'Information not uploaded by program', empty: true, icon: 'M4 8h16v9H4V8zm0 3h16M8 14h3' },
+  { title: 'Available Terms', value: 'Information not uploaded by program', empty: true, icon: 'M6 5h12v14H6V5zm0 4h12M9 3v4M15 3v4' },
+  { title: 'Courses & Majors', value: 'Information not uploaded by program', empty: true, icon: 'M5 6h6v12H5V6zm8 0h6v12h-6V6z' },
+  { title: 'Housing Options', value: 'Information not uploaded by program', empty: true, icon: 'M4 11l8-6 8 6v8H4v-8zm6 8v-5h4v5' },
+  { title: 'Eligibility', value: 'Information not uploaded by program', empty: true, icon: 'M12 4a8 8 0 100 16 8 8 0 000-16zm-3.2 8.2l2.2 2.2 4.4-4.4' },
+  { title: 'Language', value: 'Information not uploaded by program', empty: true, icon: 'M5 6h9v8H9l-4 3V6zm8 4h6v8l-3-2h-3v-6z' },
+  { title: 'Program Length', value: 'Information not uploaded by program', empty: true, icon: 'M12 5a7 7 0 100 14 7 7 0 000-14zm0 3v4l3 2' },
+  { title: 'How to Apply', value: 'Information not uploaded by program', empty: true, icon: 'M7 4h7l4 4v12H7V4zm7 0v4h4M9 12h6M9 16h6' },
+  { title: 'Credits & Academics', value: 'Information not uploaded by program', empty: true, icon: 'M3 10l9-5 9 5-9 5-9-5zm4 3.2V17c0 1.2 2.2 2.2 5 2.2s5-1 5-2.2v-3.8' },
+] as const;
+
+const SOCIALS = [
+  { label: 'Facebook', kind: 'text', mark: 'f' },
+  { label: 'X', kind: 'text', mark: 'X' },
+  { label: 'Instagram', kind: 'stroke', path: 'M8 5.5h8A2.5 2.5 0 0118.5 8v8a2.5 2.5 0 01-2.5 2.5H8A2.5 2.5 0 015.5 16V8A2.5 2.5 0 018 5.5zM12 9.2A2.8 2.8 0 1014.8 12 2.8 2.8 0 0012 9.2zM16.2 7.8h.01' },
+  { label: 'YouTube', kind: 'fill', path: 'M4.8 8.4A2.4 2.4 0 017.2 6h9.6a2.4 2.4 0 012.4 2.4v7.2A2.4 2.4 0 0116.8 18H7.2A2.4 2.4 0 014.8 15.6V8.4zM10.2 9.2v5.6L15.4 12l-5.2-2.8z' },
+  { label: 'LinkedIn', kind: 'text', mark: 'in' },
+  { label: 'Blog', kind: 'stroke', path: 'M12 4.6a7.4 7.4 0 100 14.8 7.4 7.4 0 000-14.8zM4.8 12h14.4M12 4.6c2 2.1 3 4.6 3 7.4s-1 5.3-3 7.4M12 4.6C10 6.7 9 9.2 9 12s1 5.3 3 7.4' },
+  { label: 'TikTok', kind: 'fill', path: 'M14.4 5.4c.3 1.8 1.5 3.2 3.3 3.6v2.1a5.4 5.4 0 01-3.2-1.1v4.8a4.2 4.2 0 11-4.2-4.2c.2 0 .4 0 .6.1v2.2a2 2 0 101.4 1.9V5.4h2.1z' },
+] as const;
+
 const AVATARS = [
   '/for-programs/avatar-1.jpg',
   '/for-programs/avatar-2.jpg',
@@ -25,6 +48,47 @@ const AVATARS = [
   '/for-programs/avatar-5.jpg',
   '/for-programs/avatar-6.jpg',
 ] as const;
+
+function BlankProgramDetails() {
+  return (
+    <div className={styles.blankScreen}>
+      <h4>Program Highlights</h4>
+      <div className={styles.highlightCard}>
+        <span className={styles.spark} aria-hidden="true">✦</span>
+        <span>Information not uploaded by program</span>
+      </div>
+      <h4>Program Details</h4>
+      <div className={styles.detailGrid}>
+        {BLANK_DETAILS.map((item) => (
+          <div className={styles.detailCard} key={item.title}>
+            <strong>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d={item.icon} />
+              </svg>
+              {item.title}
+            </strong>
+            <span className={item.empty ? styles.detailEmpty : undefined}>{item.value}</span>
+          </div>
+        ))}
+      </div>
+      <h4>Follow Us</h4>
+      <div className={styles.socialRow} aria-hidden="true">
+        {SOCIALS.map((item) => (
+          <span key={item.label} className={item.kind === 'stroke' ? styles.socialStroke : undefined}>
+            {item.kind === 'text' ? (
+              item.mark
+            ) : (
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d={item.path} fillRule={item.label === 'YouTube' ? 'evenodd' : undefined} />
+              </svg>
+            )}
+          </span>
+        ))}
+      </div>
+      <p>Social links open only when the program uploads them.</p>
+    </div>
+  );
+}
 
 function StudentRow() {
   return (
@@ -200,6 +264,16 @@ export default function ForProgramsPage() {
             <p>A submitted listing moves to the top in the app and on the website.</p>
           </TiltCard>
         </div>
+      </section>
+
+      <section className={`wrap ${styles.blankBand}`}>
+        <div>
+          <h2>The rest of the page stays blank.</h2>
+          <p>
+            Students keep scrolling. Cost, housing, courses, and how to apply stay marked as not uploaded, and the social links stay closed.
+          </p>
+        </div>
+        <BlankProgramDetails />
       </section>
 
       <section className={`wrap ${styles.section}`}>
