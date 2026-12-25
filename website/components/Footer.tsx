@@ -40,6 +40,7 @@ export function Footer() {
             <Link href="/features">How it works</Link>
             <Link href="/#about">About</Link>
             <Link href="/contact">Contact</Link>
+            <Link href="/for-programs">For Programs</Link>
           </div>
           <div>
             <h3>Legal</h3>
@@ -74,6 +75,8 @@ export function Footer() {
             <Link href="/statistics">Statistics</Link>
             <span aria-hidden="true">·</span>
             <Link href="/about">About</Link>
+            <span aria-hidden="true">·</span>
+            <Link href="/programs">Programs</Link>
             <span aria-hidden="true">·</span>
             <Link href="/cities/florence">Florence</Link>
             <span aria-hidden="true">·</span>

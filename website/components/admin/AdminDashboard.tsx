@@ -534,6 +534,9 @@ export function AdminDashboard() {
           </p>
         </div>
         <div className={styles.headerActions}>
+          <a className={styles.secondaryBtn} href="/admin/programs">
+            Program codes
+          </a>
           <a
             className={styles.secondaryBtn}
             href={SUPABASE_PROJECT_URL}
