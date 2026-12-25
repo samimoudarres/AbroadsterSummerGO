@@ -1,16 +1,16 @@
-import { Fraunces, Nunito_Sans } from 'next/font/google';
+import localFont from 'next/font/local';
 import styles from './for-programs.module.css';
 
-const display = Fraunces({
-  subsets: ['latin'],
-  weight: ['600', '700'],
+const display = localFont({
+  src: './fonts/fraunces-latin.woff2',
+  weight: '600 700',
   display: 'swap',
   variable: '--font-program-display',
 });
 
-const body = Nunito_Sans({
-  subsets: ['latin'],
-  weight: ['400', '600', '700', '800'],
+const body = localFont({
+  src: './fonts/nunito-sans-latin.woff2',
+  weight: '400 800',
   display: 'swap',
   variable: '--font-program-body',
 });
