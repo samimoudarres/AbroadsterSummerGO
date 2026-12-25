@@ -1,4 +1,6 @@
+import Image from 'next/image';
 import Link from 'next/link';
+import { TiltCard } from '@/components/programs/TiltCard';
 import { pageMetadata } from '@/lib/seo';
 import styles from './for-programs.module.css';
 
@@ -9,18 +11,54 @@ export const metadata = pageMetadata({
   path: '/for-programs',
 });
 
+const STATS = [
+  { value: '2,000+', label: 'Downloads on the Abroadster app', tone: 'cream' },
+  { value: '70%', label: 'Week-over-week growth in the student community', tone: 'teal' },
+  { value: '78%', label: 'Of students heading abroad the following semester', tone: 'cream' },
+  { value: '1,600+', label: 'Study abroad programs already listed', tone: 'teal' },
+] as const;
+
+const AVATARS = [
+  '/for-programs/avatar-1.jpg',
+  '/for-programs/avatar-2.jpg',
+  '/for-programs/avatar-4.jpg',
+  '/for-programs/avatar-5.jpg',
+  '/for-programs/avatar-6.jpg',
+] as const;
+
+function StudentReachOut() {
+  return (
+    <div className={styles.appCard}>
+      <div className={styles.studentRow}>
+        <div className={styles.avatarStack}>
+          {AVATARS.map((src) => (
+            <Image key={src} src={src} alt="" width={32} height={32} className={styles.avatar} />
+          ))}
+        </div>
+        <span>abdullah and 35 others</span>
+        <svg className={styles.chevron} viewBox="0 0 18 18" aria-hidden="true">
+          <path d="M6.5 3.5 12 9l-5.5 5.5" />
+        </svg>
+      </div>
+      <p className={styles.askLabel}>Ask about this program</p>
+      <div className={styles.askField}>How hard is it to make friends here?</div>
+      <p className={styles.postQuestion}>Post question</p>
+    </div>
+  );
+}
+
 export default function ForProgramsPage() {
   return (
-    <div className={`wrap ${styles.page}`}>
-      <section className={styles.hero}>
-        <div>
-          <p className={styles.kicker}>Postcard from Abroadster</p>
+    <div className={styles.page}>
+      <section className={`wrap ${styles.hero}`}>
+        <div className={styles.heroCopy}>
+          <p className={styles.stampLine}>For study abroad programs</p>
           <h1 className={styles.title}>Your program page is already live.</h1>
           <p className={styles.lead}>
             Prospective students are already opening study abroad programs on
-            Abroadster. If your page is blank, they leave with questions. If it
-            is full, they stay, compare, and reach the students who already
-            went.
+            Abroadster. If your page is blank, they leave with questions, but
+            filling it keeps them hooked, able to compare, and reaching the
+            students who already went.
           </p>
           <div className={styles.actions}>
             <Link className={styles.primary} href="/for-programs/code">
@@ -35,137 +73,190 @@ export default function ForProgramsPage() {
           </Link>
         </div>
 
-        <div className={styles.stack} aria-hidden="true">
-          <article className={`${styles.card} ${styles.blankCard}`}>
-            <div className={styles.cardTop}>
-              <div className={styles.logo}>CI</div>
+        <div className={styles.stack}>
+          <article className={`${styles.phoneCard} ${styles.blankCard}`}>
+            <p className={styles.cardKicker}>What students see now</p>
+            <p className={styles.appBack}>Back</p>
+            <div className={styles.appHead}>
+              <div className={styles.appLogoFallback}>YB</div>
               <div>
-                <h3>CIEE Barcelona</h3>
-                <p className={styles.muted}>Barcelona, Spain · 36 students</p>
+                <h3>YEA Barcelona</h3>
+                <p>Barcelona, Spain</p>
+                <p>Europe</p>
               </div>
             </div>
-            <div className={styles.blankLine}>
-              Details not uploaded by the institution are left blank
-            </div>
-            <div className={styles.photoRow}>
-              <div className={styles.photoSlot}>+</div>
-              <div className={styles.photoSlot}>+</div>
-              <div className={styles.photoSlot}>+</div>
+            <p className={styles.appLink}>Official website</p>
+            <h4>Talk with students</h4>
+            <StudentReachOut />
+            <h4>Program Overview</h4>
+            <div className={styles.appCard}>
+              YEA Barcelona is listed in Barcelona, Spain. Details not uploaded by the institution are left blank
             </div>
           </article>
-          <article className={`${styles.card} ${styles.filledCard}`}>
+
+          <article className={`${styles.phoneCard} ${styles.filledCard}`}>
+            <p className={styles.cardKicker}>After you fill it in</p>
             <span className={styles.stamp}>Boosted</span>
-            <div className={styles.cardTop}>
-              <div className={styles.logo}>CI</div>
+            <div className={styles.appHead}>
+              <Image src="/for-programs/yea-logo-trim.png" alt="YEA Barcelona" width={68} height={68} className={styles.programLogo} />
               <div>
-                <h3>Your program, filled in</h3>
-                <p className={styles.muted}>Photos, cost, housing, how to apply</p>
+                <h3>YEA Barcelona</h3>
+                <p>Barcelona, Spain</p>
+                <p>Europe</p>
               </div>
             </div>
-            <div className={styles.blankLine}>
-              A complete overview students can actually use before they commit.
+            <p className={styles.appLink}>Official website</p>
+            <h4>Program Overview</h4>
+            <div className={styles.appCard}>
+              Semester courses, housing support, and a local team in Barcelona. Students can read this before they commit.
             </div>
+            <h4>Photos</h4>
             <div className={styles.photoRow}>
-              <div className={styles.filledPhoto} />
-              <div className={styles.filledPhoto} />
-              <div className={styles.filledPhoto} />
+              <Image src="/for-programs/photo-desert.jpg" alt="Students in the desert" width={220} height={160} />
+              <Image src="/for-programs/photo-hike.jpg" alt="Students on a hike" width={220} height={160} />
+              <Image src="/for-programs/photo-athens.jpg" alt="Students overlooking Athens" width={220} height={160} />
             </div>
           </article>
         </div>
       </section>
 
-      <section className={styles.stats}>
-        <div className={styles.stat}>
-          <strong>2,000+</strong>
-          <span>downloads on the Abroadster app</span>
-        </div>
-        <div className={styles.stat}>
-          <strong>70%</strong>
-          <span>week-over-week growth in the student community</span>
-        </div>
-        <div className={styles.stat}>
-          <strong>78%</strong>
-          <span>of students on Abroadster were heading abroad the following semester</span>
-        </div>
-        <div className={styles.stat}>
-          <strong>1,600+</strong>
-          <span>study abroad programs already listed for students to open</span>
+      <section className={styles.statsBand}>
+        <div className={`wrap ${styles.stats}`}>
+          {STATS.map((stat) => (
+            <TiltCard className={`${styles.stat} ${stat.tone === 'teal' ? styles.statTeal : styles.statCream}`} key={stat.value}>
+              <strong>{stat.value}</strong>
+              <span>{stat.label}</span>
+            </TiltCard>
+          ))}
         </div>
       </section>
 
-      <section className={styles.section}>
-        <h2>Students are choosing programs before they land.</h2>
-        <p>
-          Abroadster is where students meet their city and program cohort early.
-          They search programs, save the ones they like, and ask what daily life
-          is actually like. A blank page tells them the program is not paying
-          attention. A complete page tells them you are.
-        </p>
+      <section className={styles.appBand}>
+        <div className={`wrap ${styles.appBandInner}`}>
+          <div>
+            <h2>Students are already inside the app.</h2>
+            <p>A blank page could tell them the program is not active.</p>
+          </div>
+          <div className={styles.phones}>
+            <figure>
+              <Image src="/phones/map.png" alt="Abroadster map of students and programs" width={220} height={440} />
+              <figcaption>Find the city</figcaption>
+            </figure>
+            <figure>
+              <Image src="/phones/feed.png" alt="Abroadster student feed" width={220} height={440} />
+              <figcaption>See the semester</figcaption>
+            </figure>
+            <figure>
+              <Image src="/phones/chat.png" alt="Abroadster student chat" width={220} height={440} />
+              <figcaption>Ask the group</figcaption>
+            </figure>
+          </div>
+        </div>
       </section>
 
-      <section className={styles.section}>
+      <section className={`wrap ${styles.section}`}>
         <h2>The advantage other directories cannot offer.</h2>
         <div className={styles.grid}>
-          <article className={styles.point}>
+          <TiltCard className={styles.point}>
+            <div className={styles.pointVisual}>
+              <div className={styles.avatarStack}>
+                {AVATARS.slice(0, 4).map((src) => (
+                  <Image key={src} src={src} alt="" width={36} height={36} className={styles.avatar} />
+                ))}
+              </div>
+              <span>Talk with students</span>
+            </div>
             <h3>Talk to current students</h3>
-            <p>
-              Prospective students can reach current and former students from
-              your program inside the app. That conversation is more trusted
-              than a brochure.
-            </p>
-          </article>
-          <article className={styles.point}>
+            <p>Prospective students can message people who already went.</p>
+          </TiltCard>
+          <TiltCard className={styles.point}>
+            <div className={styles.pointPhotos}>
+              <Image src="/for-programs/photo-desert.jpg" alt="" width={120} height={80} />
+              <Image src="/for-programs/photo-hike.jpg" alt="" width={120} height={80} />
+              <Image src="/for-programs/photo-athens.jpg" alt="" width={120} height={80} />
+            </div>
             <h3>A page that looks finished</h3>
-            <p>
-              Overview, photos, cost, housing, terms, and how to apply sit on
-              the same page students already open. Empty fields stay visibly
-              blank until you upload them.
-            </p>
-          </article>
-          <article className={styles.point}>
+            <p>Photos, cost, housing, and how to apply sit on the page students open.</p>
+          </TiltCard>
+          <TiltCard className={styles.point}>
+            <div className={styles.pointBoost}>
+              <Image src="/for-programs/yea-logo-trim.png" alt="" width={42} height={42} />
+              <div>
+                <strong>YEA Barcelona</strong>
+                <span>Listed first</span>
+              </div>
+              <em>Boosted</em>
+            </div>
             <h3>Boosted placement</h3>
-            <p>
-              When you submit your information, your listing moves to the top
-              for prospective students in the app and on the Abroadster website,
-              marked as boosted.
-            </p>
-          </article>
+            <p>A submitted listing moves to the top in the app and on the website.</p>
+          </TiltCard>
         </div>
       </section>
 
-      <section className={styles.section}>
+      <section className={`wrap ${styles.section}`}>
         <h2>If the page stays blank, students notice.</h2>
         <div className={styles.compare}>
-          <article className={styles.point}>
+          <TiltCard className={styles.point}>
+            <div className={styles.miniPage}>
+              <div className={styles.miniHead}>
+                <span className={styles.appLogoFallback}>YB</span>
+                <div>
+                  <strong>YEA Barcelona</strong>
+                  <span>Barcelona, Spain</span>
+                </div>
+              </div>
+              <div className={styles.miniBlank}>
+                <span>+</span><span>+</span><span>+</span>
+              </div>
+            </div>
             <h3>Without your information</h3>
-            <p>
-              Students see the program name, city, and empty photo tiles. Cost,
-              housing, and how to apply all say the information was not
-              uploaded. Many will open the next program instead.
-            </p>
-          </article>
-          <article className={styles.point}>
+            <p>Students see the name, the city, and empty photo tiles.</p>
+          </TiltCard>
+          <TiltCard className={styles.point}>
+            <div className={styles.miniPage}>
+              <div className={styles.miniHead}>
+                <Image src="/for-programs/yea-logo-trim.png" alt="" width={42} height={42} className={styles.programLogo} />
+                <div>
+                  <strong>YEA Barcelona</strong>
+                  <span>Barcelona, Spain</span>
+                </div>
+              </div>
+              <div className={styles.miniPhotos}>
+                <Image src="/for-programs/photo-desert.jpg" alt="" width={120} height={80} />
+                <Image src="/for-programs/photo-hike.jpg" alt="" width={120} height={80} />
+                <Image src="/for-programs/photo-athens.jpg" alt="" width={120} height={80} />
+              </div>
+            </div>
             <h3>With your information</h3>
-            <p>
-              Students see your photos, your overview, and working links. Your
-              listing is boosted first, and your program page is included in
-              Abroadster search pages that help students find you.
-            </p>
-          </article>
+            <p>Students see your photos, overview, and a boosted listing.</p>
+          </TiltCard>
         </div>
       </section>
 
-      <section className={styles.section}>
-        <h2>Uploading also helps students find you on the web.</h2>
-        <p>
-          A published Abroadster program page has its own public listing, with
-          your overview and photos, so students searching for study abroad
-          programs can land on a page that actually describes yours. Programs
-          that upload are the ones we can show first.
-        </p>
+      <section className={`wrap ${styles.seoBand}`}>
+        <Image src="/phones/profile.png" alt="Abroadster profile screen" width={180} height={360} />
+        <div className={styles.listingMock}>
+          <Image src="/for-programs/yea-logo-trim.png" alt="" width={48} height={48} className={styles.programLogo} />
+          <div>
+            <strong>YEA Barcelona</strong>
+            <span>Barcelona, Spain</span>
+          </div>
+          <div className={styles.miniPhotos}>
+            <Image src="/for-programs/photo-desert.jpg" alt="" width={120} height={80} />
+            <Image src="/for-programs/photo-hike.jpg" alt="" width={120} height={80} />
+            <Image src="/for-programs/photo-athens.jpg" alt="" width={120} height={80} />
+          </div>
+        </div>
+        <div>
+          <h2>A finished page also helps students find you.</h2>
+          <p>
+            Published programs get a public Abroadster listing with your overview
+            and photos.
+          </p>
+        </div>
       </section>
 
-      <section className={styles.ctaBand}>
+      <section className={`wrap ${styles.ctaBand}`}>
         <h2>Claim the page students are already opening.</h2>
         <p>
           If Abroadster already emailed you a code, use it to edit your listing.
