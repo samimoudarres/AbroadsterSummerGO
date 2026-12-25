@@ -26,23 +26,31 @@ const AVATARS = [
   '/for-programs/avatar-6.jpg',
 ] as const;
 
+function StudentRow() {
+  return (
+    <div className={styles.studentRow}>
+      <div className={styles.avatarStack}>
+        {AVATARS.map((src) => (
+          <Image key={src} src={src} alt="" width={28} height={28} className={styles.avatar} />
+        ))}
+      </div>
+      <span>abdullah and 35 others</span>
+      <svg className={styles.chevron} viewBox="0 0 18 18" aria-hidden="true">
+        <path d="M6.5 3.5 12 9l-5.5 5.5" />
+      </svg>
+    </div>
+  );
+}
+
 function StudentReachOut() {
   return (
     <div className={styles.appCard}>
-      <div className={styles.studentRow}>
-        <div className={styles.avatarStack}>
-          {AVATARS.map((src) => (
-            <Image key={src} src={src} alt="" width={32} height={32} className={styles.avatar} />
-          ))}
-        </div>
-        <span>abdullah and 35 others</span>
-        <svg className={styles.chevron} viewBox="0 0 18 18" aria-hidden="true">
-          <path d="M6.5 3.5 12 9l-5.5 5.5" />
-        </svg>
-      </div>
+      <StudentRow />
       <p className={styles.askLabel}>Ask about this program</p>
-      <div className={styles.askField}>How hard is it to make friends here?</div>
-      <p className={styles.postQuestion}>Post question</p>
+      <div className={styles.askLine}>
+        <div className={styles.askField}>How hard is it to make friends here?</div>
+        <span className={styles.postQuestion}>Post question</span>
+      </div>
     </div>
   );
 }
@@ -76,21 +84,19 @@ export default function ForProgramsPage() {
         <div className={styles.stack}>
           <article className={`${styles.phoneCard} ${styles.blankCard}`}>
             <p className={styles.cardKicker}>What students see now</p>
-            <p className={styles.appBack}>Back</p>
             <div className={styles.appHead}>
               <div className={styles.appLogoFallback}>YB</div>
               <div>
                 <h3>YEA Barcelona</h3>
-                <p>Barcelona, Spain</p>
-                <p>Europe</p>
+                <p>Barcelona, Spain · Europe</p>
+                <p className={styles.appLink}>Official website</p>
               </div>
             </div>
-            <p className={styles.appLink}>Official website</p>
             <h4>Talk with students</h4>
             <StudentReachOut />
             <h4>Program Overview</h4>
             <div className={styles.appCard}>
-              YEA Barcelona is listed in Barcelona, Spain. Details not uploaded by the institution are left blank
+              Details not uploaded by the institution are left blank
             </div>
           </article>
 
@@ -98,17 +104,20 @@ export default function ForProgramsPage() {
             <p className={styles.cardKicker}>After you fill it in</p>
             <span className={styles.stamp}>Boosted</span>
             <div className={styles.appHead}>
-              <Image src="/for-programs/yea-logo-trim.png" alt="YEA Barcelona" width={68} height={68} className={styles.programLogo} />
+              <Image src="/for-programs/yea-logo-trim.png" alt="YEA Barcelona" width={48} height={48} className={styles.programLogo} />
               <div>
                 <h3>YEA Barcelona</h3>
-                <p>Barcelona, Spain</p>
-                <p>Europe</p>
+                <p>Barcelona, Spain · Europe</p>
+                <p className={styles.appLink}>Official website</p>
               </div>
             </div>
-            <p className={styles.appLink}>Official website</p>
+            <h4>Talk with students</h4>
+            <div className={styles.appCard}>
+              <StudentRow />
+            </div>
             <h4>Program Overview</h4>
             <div className={styles.appCard}>
-              Semester courses, housing support, and a local team in Barcelona. Students can read this before they commit.
+              Semester courses, housing support, and a local team in Barcelona.
             </div>
             <h4>Photos</h4>
             <div className={styles.photoRow}>
