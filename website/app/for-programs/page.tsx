@@ -34,7 +34,7 @@ function StudentRow() {
           <Image key={src} src={src} alt="" width={28} height={28} className={styles.avatar} />
         ))}
       </div>
-      <span>abdullah and 35 others</span>
+      <span>Tyler and 35 others</span>
       <svg className={styles.chevron} viewBox="0 0 18 18" aria-hidden="true">
         <path d="M6.5 3.5 12 9l-5.5 5.5" />
       </svg>
