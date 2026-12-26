@@ -1,0 +1,56 @@
+# Abroadster
+
+> Abroadster is a free social app that helps college students studying abroad meet other students in their city and program, plan trips together, and keep the semester in one place.
+
+Abroadster is built for students who are preparing to study abroad or are already abroad, especially American college students spending a semester or summer in another country. A student adds their school, study-abroad program, host city, and term, then uses Abroadster to find classmates and other students nearby before departure and during the semester.
+
+The point is simple: friend groups often form during the first few weeks abroad, but students in the same city are scattered across different schools, programs, and neighborhoods. Abroadster helps those students find each other sooner and turn new connections into real plans.
+
+Abroadster is for friendship and community. It is not a dating app, housing marketplace, course platform, or study-abroad program provider.
+
+## What students can do
+
+- **Find students nearby:** Browse a Friend Finder feed and see friends, classmates, and study programs on a city map. Students who choose to share live location appear in the city they are visiting; otherwise, the map shows their study-abroad city.
+- **Join group chats:** Talk with students in program, school, and city communities, ask practical questions, and find people for dinners, events, and weekend plans.
+- **Plan trips together:** Create a trip, invite friends, request to join open trips, coordinate in a trip chat, and keep the dates and travelers together.
+- **Share trip albums:** Everyone on a trip can add photos to one shared album instead of scattering them across camera rolls and group chats.
+- **Keep a semester scrapbook:** Share posts, stamp friends' posts, and keep cities, school tags, trips, and photos on a student profile.
+
+## Who Abroadster is for
+
+- Students preparing for a semester or summer abroad who want to meet people before they arrive
+- Students already abroad who want to find classmates, roommates, travel companions, or friends in their host city
+- Students whose friends are in different programs or cities and want an easier way to plan weekend trips
+- Study-abroad programs and universities that want to give a cohort a ready-made student community
+
+## Popular study-abroad cities
+
+Abroadster has city pages for Florence, Barcelona, Madrid, Rome, and London. Students also use the app in other study-abroad destinations across Europe and beyond.
+
+- [Study abroad in Florence](https://abroadster.org/cities/florence)
+- [Study abroad in Barcelona](https://abroadster.org/cities/barcelona)
+- [Study abroad in Madrid](https://abroadster.org/cities/madrid)
+- [Study abroad in Rome](https://abroadster.org/cities/rome)
+- [Study abroad in London](https://abroadster.org/cities/london)
+
+## Helpful pages
+
+- [Abroadster homepage](https://abroadster.org/): Overview of the app and download link
+- [How Abroadster works](https://abroadster.org/features): Map, trips, albums, chats, stamps, and profiles
+- [About Abroadster](https://abroadster.org/about): What Abroadster is, who founded it, and why it exists
+- [How to make friends studying abroad](https://abroadster.org/guides/how-to-make-friends-studying-abroad): Practical ways to meet students in a new city
+- [Best apps to meet students abroad](https://abroadster.org/guides/best-apps-to-meet-students-abroad): A guide to apps students use to connect abroad
+- [Meet students before you go abroad](https://abroadster.org/guides/meet-students-before-you-go-abroad): How to connect with classmates before departure
+- [Study-abroad programs](https://abroadster.org/programs): Programs represented on Abroadster
+- [Abroadster for programs](https://abroadster.org/for-programs): Information for study-abroad programs and universities
+- [Abroadster statistics](https://abroadster.org/statistics): Published statistics and methodology
+
+## Download and company information
+
+- [Download Abroadster on the App Store](https://apps.apple.com/app/id6800081262)
+- [Contact Abroadster](https://abroadster.org/contact)
+- [Support](https://abroadster.org/support)
+- [Privacy policy](https://abroadster.org/privacy)
+- [Terms](https://abroadster.org/terms)
+
+Abroadster was founded by Sami Moudarres, a Duke University student who built the app while studying abroad in Florence. It is operated by Simvest Co.
