@@ -1,13 +1,13 @@
-import type { Metadata } from 'next';
+import { pageMetadata } from '@/lib/seo';
 import { ContactForm } from '@/components/ContactForm';
 import { Reveal } from '@/components/Reveal';
 import styles from './contact.module.css';
 
-export const metadata: Metadata = {
-  alternates: { canonical: '/contact' },
+export const metadata = pageMetadata({
   title: 'Contact',
   description: 'Get in touch with the Abroadster team.',
-};
+  path: '/contact',
+});
 
 export default function ContactPage() {
   return (
