@@ -296,7 +296,7 @@ export function ProgramDirectory() {
                   <div className={styles.cardMedia}>
                     {program.photoUrl || program.logoUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={program.photoUrl || program.logoUrl || ''} alt="" />
+                      <img src={program.photoUrl || program.logoUrl || ''} alt="" loading="lazy" />
                     ) : (
                       <span style={{ background: program.accent }}>
                         {(program.shortName || program.name).slice(0, 2).toUpperCase()}

@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import styles from '../../app/programs/programs.module.css';
 
-export function ProgramPhotoRail({ photos }: { photos: string[] }) {
+export function ProgramPhotoRail({ photos, programName }: { photos: string[]; programName?: string }) {
   const [viewer, setViewer] = useState<number | null>(null);
   const items = photos.length ? photos : [];
 
@@ -46,7 +46,7 @@ export function ProgramPhotoRail({ photos }: { photos: string[] }) {
                 <span className={styles.albumMid} />
                 <span className={styles.albumFront}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={url} alt="" />
+                  <img src={url} alt={programName ? `Photo ${index + 1} from ${programName}` : `Program photo ${index + 1}`} loading="lazy" />
                 </span>
               </button>
             ))
@@ -76,7 +76,7 @@ export function ProgramPhotoRail({ photos }: { photos: string[] }) {
           <img
             className={styles.viewerImage}
             src={items[viewer]}
-            alt=""
+            alt={programName ? `Photo from ${programName}` : 'Program photo'}
             onClick={(event) => event.stopPropagation()}
           />
           {items.length > 1 ? (
