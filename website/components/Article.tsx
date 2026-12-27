@@ -1,7 +1,14 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { SITE } from '@/lib/site';
-import { faqJsonLd, type Faq } from '@/lib/seo';
+import {
+  articleJsonLd,
+  breadcrumbJsonLd,
+  faqJsonLd,
+  serializeJsonLd,
+  type BreadcrumbItem,
+  type Faq,
+} from '@/lib/seo';
 import styles from './article.module.css';
 
 export { styles as articleStyles };
@@ -12,16 +19,43 @@ export function Article({
   title,
   meta,
   stamp = 'Abroadster Post',
+  seo,
   children,
 }: {
   eyebrow: string;
   title: string;
   meta?: string;
   stamp?: string;
+  /** Invisible structured data; dateModified must match the visible meta line. */
+  seo?: {
+    path: string;
+    dateModified?: string;
+    breadcrumb: BreadcrumbItem[];
+    /** Set false when the page carries its own schema (e.g. Dataset). */
+    article?: boolean;
+  };
   children: ReactNode;
 }) {
   return (
     <article className={`wrap ${styles.doc}`}>
+      {seo ? (
+        <>
+          {seo.article === false ? null : (
+            <script
+              type="application/ld+json"
+              dangerouslySetInnerHTML={{
+                __html: serializeJsonLd(
+                  articleJsonLd({ headline: title, path: seo.path, dateModified: seo.dateModified }),
+                ),
+              }}
+            />
+          )}
+          <script
+            type="application/ld+json"
+            dangerouslySetInnerHTML={{ __html: serializeJsonLd(breadcrumbJsonLd(seo.breadcrumb)) }}
+          />
+        </>
+      ) : null}
       <header className={styles.hero}>
         <span className={styles.stamp} aria-hidden="true">
           {stamp}
@@ -85,7 +119,7 @@ export function FaqSection({ faqs }: { faqs: Faq[] }) {
       </div>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd(faqs)) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(faqJsonLd(faqs)) }}
       />
     </section>
   );
