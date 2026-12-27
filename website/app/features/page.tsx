@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import { pageMetadata } from '@/lib/seo';
 import Image from 'next/image';
 import Link from 'next/link';
 import { Phone } from '@/components/Phone';
@@ -6,12 +6,12 @@ import { Reveal } from '@/components/Reveal';
 import { FEATURES, SITE } from '@/lib/site';
 import styles from './features.module.css';
 
-export const metadata: Metadata = {
-  alternates: { canonical: '/features' },
-  title: 'How it works',
+export const metadata = pageMetadata({
+  title: 'How It Works: Map, Chats, Trips and Albums',
   description:
-    'Map, trips, albums, chats, stamps, and profiles. How Abroadster works.',
-};
+    'How Abroadster works for study abroad students: a map of students in your city, program and city chats, trip planning, shared albums, stamps, and profiles.',
+  path: '/features',
+});
 
 export default function FeaturesPage() {
   return (
