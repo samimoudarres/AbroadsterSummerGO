@@ -2,8 +2,10 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { loadProgramBySlug, loadPublishedProfile } from '@/lib/programs/catalog';
 import { loadProgramDirectory, loadPublicHelpers } from '@/lib/programs/directory';
+import { evaluateProgramIndexation } from '@/lib/programs/indexation';
 import { SOCIAL_FIELDS } from '@/lib/programs/types';
-import { pageMetadata } from '@/lib/seo';
+import { breadcrumbJsonLd, pageMetadata, serializeJsonLd } from '@/lib/seo';
+import { SITE } from '@/lib/site';
 import { ProgramStudents } from '@/components/programs/ProgramStudents';
 import { ProgramPhotoRail } from '@/components/programs/ProgramPhotoRail';
 import { ProgramIcon } from '@/components/programs/ProgramIcons';
@@ -22,16 +24,28 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
       title: 'Study abroad program',
       description: 'Study abroad program listing on Abroadster.',
       path: `/programs/${slug}`,
+      robots: { index: false, follow: true },
     });
   }
   const published = await loadPublishedProfile(program.id, program.logoUrl);
   const place = [program.city, program.country].filter(Boolean).join(', ');
+  // Quality gate (SEO plan §3.2): stub listings stay crawlable in the
+  // directory but out of search indexes until the program publishes a
+  // complete profile.
+  const { indexable } = evaluateProgramIndexation({
+    program,
+    draft: published.draft,
+    publishedAt: published.publishedAt,
+  });
   return pageMetadata({
-    title: `${program.name} in ${place || 'study abroad'}`,
+    title: place ? `${program.name} in ${place}` : program.name,
+    // Provider is in the description when it is not already in the name.
     description:
       published.draft.overview ||
-      `${program.name} is a study abroad program${place ? ` in ${place}` : ''}. See the Abroadster listing and talk with students in the app.`,
-    path: `/programs/${program.slug}`,
+      `${program.name}${program.provider && !program.name.toLowerCase().includes(program.provider.toLowerCase()) ? ` by ${program.provider}` : ''} is a study abroad program${place ? ` in ${place}` : ''}. See the Abroadster listing and talk with students in the app.`,
+    path: `/programs/${encodeURIComponent(program.slug)}`,
+    image: published.draft.photoUrls[0] || published.draft.logoUrl || program.logoUrl || undefined,
+    robots: indexable ? undefined : { index: false, follow: true },
   });
 }
 
@@ -73,8 +87,68 @@ export default async function ProgramDetailPage({ params }: { params: Promise<{ 
     ['Credits and academics', draft.creditsAcademics || NOT_UPLOADED],
   ];
 
+  const place = [program.city, program.country].filter(Boolean).join(', ');
+  const sameAs = [
+    ...new Set(
+      [website, ...SOCIAL_FIELDS.map((item) => draft.social[item.key])].filter(
+        (url): url is string => Boolean(url),
+      ),
+    ),
+  ];
+  const { indexable } = evaluateProgramIndexation({
+    program,
+    draft,
+    publishedAt: published.publishedAt,
+  });
+  const programJsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'EducationalOccupationalProgram',
+    name: program.name,
+    url: `${SITE.siteUrl}/programs/${encodeURIComponent(program.slug)}`,
+    ...(draft.overview ? { description: draft.overview } : {}),
+    ...(program.provider
+      ? {
+          provider: {
+            '@type': 'Organization',
+            name: program.provider,
+            ...(website ? { url: website } : {}),
+          },
+        }
+      : {}),
+    ...(place
+      ? {
+          location: {
+            '@type': 'Place',
+            address: {
+              '@type': 'PostalAddress',
+              ...(program.city ? { addressLocality: program.city } : {}),
+              ...(program.country ? { addressCountry: program.country } : {}),
+            },
+          },
+        }
+      : {}),
+    ...(draft.photoUrls[0] || logo ? { image: draft.photoUrls[0] || logo } : {}),
+    ...(sameAs.length ? { sameAs } : {}),
+    ...(draft.eligibility ? { programPrerequisites: draft.eligibility } : {}),
+  };
+  const breadcrumb = breadcrumbJsonLd([
+    { name: 'Home', path: '/' },
+    { name: 'Study abroad programs', path: '/programs' },
+    { name: program.name, path: `/programs/${encodeURIComponent(program.slug)}` },
+  ]);
+
   return (
     <div className={`wrap ${styles.page}`}>
+      {indexable ? (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: serializeJsonLd(programJsonLd) }}
+        />
+      ) : null}
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(breadcrumb) }}
+      />
       <Link className={styles.back} href="/programs">
         All programs
       </Link>
@@ -82,7 +156,7 @@ export default async function ProgramDetailPage({ params }: { params: Promise<{ 
       <header className={styles.header}>
         {logo ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img className={styles.logo} src={logo} alt="" />
+          <img className={styles.logo} src={logo} alt={`${program.name} logo`} />
         ) : (
           <div className={styles.logoFallback} style={{ background: program.accent }}>
             {initials || 'P'}
@@ -119,7 +193,7 @@ export default async function ProgramDetailPage({ params }: { params: Promise<{ 
         </div>
       </section>
 
-      <ProgramPhotoRail photos={draft.photoUrls} />
+      <ProgramPhotoRail photos={draft.photoUrls} programName={program.name} />
 
       <section className={styles.section}>
         <h2 className={styles.sectionTitle}>Program Highlights</h2>
