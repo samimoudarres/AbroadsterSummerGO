@@ -1,8 +1,12 @@
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/admin/supabaseAdmin';
 import { sanitizeDraft } from '@/lib/programs/sanitize';
 import { readProgramSession } from '@/lib/programs/session';
+import { mapIdentity } from '@/lib/programs/catalog';
+import { evaluateProgramIndexation } from '@/lib/programs/indexation';
 import { draftHasContent } from '@/lib/programs/types';
+import { submitIndexNow } from '@/lib/indexnow';
+import { SITE } from '@/lib/site';
 
 export const runtime = 'nodejs';
 
@@ -76,9 +80,25 @@ export async function POST(req: Request) {
 
   const { data: program } = await admin
     .from('study_programs')
-    .select('slug')
+    .select('id, slug, name, short_name, provider, city, country, logo_url, accent_hex, domains, is_active')
     .eq('id', session.programId)
     .maybeSingle();
+
+  // Notify IndexNow (Bing) after the response, only when the published
+  // profile passes the indexation quality gate. Best-effort: failures are
+  // swallowed inside submitIndexNow and never affect publishing.
+  if (program?.slug && program.is_active) {
+    const identity = mapIdentity(program, draft.officialWebsite || null);
+    const { indexable } = evaluateProgramIndexation({
+      program: identity,
+      draft,
+      publishedAt: now,
+    });
+    if (indexable) {
+      const url = `${SITE.siteUrl}/programs/${encodeURIComponent(program.slug.trim())}`;
+      after(() => submitIndexNow([url, `${SITE.siteUrl}/programs`]));
+    }
+  }
 
   return NextResponse.json({
     ok: true,
