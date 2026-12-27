@@ -4,11 +4,15 @@ import { Phone } from '@/components/Phone';
 import { Reveal } from '@/components/Reveal';
 import { FEATURES, SITE } from '@/lib/site';
 import styles from './home.module.css';
-import type { Metadata } from 'next';
+import { pageMetadata } from '@/lib/seo';
 
-export const metadata: Metadata = {
-  alternates: { canonical: '/' },
-};
+export const metadata = pageMetadata({
+  title: 'Abroadster: Study Abroad App to Meet Students Abroad',
+  description:
+    'Abroadster is the social map for students studying abroad. Find students in your city and program, plan trips, and share albums.',
+  path: '/',
+  absoluteTitle: true,
+});
 
 const DESTINATIONS = [
   'Paris',

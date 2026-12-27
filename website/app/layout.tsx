@@ -42,6 +42,7 @@ export const metadata: Metadata = {
     type: 'website',
     url: SITE.siteUrl,
     siteName: SITE.name,
+    locale: 'en_US',
     images: [
       {
         url: '/figma/logo-filled.png',
@@ -69,6 +70,8 @@ const JSON_LD = {
       '@id': `${SITE.siteUrl}/#organization`,
       name: 'Abroadster',
       legalName: 'Simvest Co.',
+      description:
+        'Abroadster is a free social app and study abroad program directory that helps students meet other students in their city and program.',
       url: SITE.siteUrl,
       logo: `${SITE.siteUrl}/figma/logo-filled.png`,
       founder: {
@@ -76,18 +79,19 @@ const JSON_LD = {
         name: 'Sami Moudarres',
         affiliation: { '@type': 'CollegeOrUniversity', name: 'Duke University' },
       },
-      sameAs: [SITE.appStoreUrl, SITE.googlePlayUrl],
+      sameAs: [SITE.appStoreUrl, SITE.googlePlayUrl, SITE.instagramUrl, SITE.tiktokUrl],
     },
     {
       '@type': 'WebSite',
       '@id': `${SITE.siteUrl}/#website`,
       name: 'Abroadster',
       url: SITE.siteUrl,
+      inLanguage: 'en-US',
       publisher: { '@id': `${SITE.siteUrl}/#organization` },
     },
     {
       '@type': 'SoftwareApplication',
-      name: 'Abroadster: Student Network',
+      name: 'Abroadster: Study Abroad',
       applicationCategory: 'SocialNetworkingApplication',
       operatingSystem: 'iOS, Android',
       url: SITE.siteUrl,
@@ -110,12 +114,12 @@ export default async function RootLayout({
   const bare = isAdminRoute || isInviteRoute;
 
   return (
-    <html lang="en" className={`${courier.variable} ${navSans.variable}`}>
+    <html lang="en-US" className={`${courier.variable} ${navSans.variable}`}>
       <body className={courier.className}>
         {!bare ? (
           <script
             type="application/ld+json"
-            dangerouslySetInnerHTML={{ __html: JSON.stringify(JSON_LD) }}
+            dangerouslySetInnerHTML={{ __html: JSON.stringify(JSON_LD).replace(/</g, '\\u003c') }}
           />
         ) : null}
         {bare ? children : <SiteShell>{children}</SiteShell>}
