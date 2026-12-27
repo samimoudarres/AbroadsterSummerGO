@@ -1,10 +1,50 @@
 .page {
-  padding: 1.6rem 0 4.5rem;
+  padding: 0 0 4.5rem;
   font-family: var(--font-ui);
 }
 
+.stage {
+  position: relative;
+  isolation: isolate;
+  min-height: min(82vh, 820px);
+  overflow: hidden;
+  background: #d5e3e8;
+}
+
+.stage::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: min(56%, 680px);
+  z-index: 3;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    rgba(247, 235, 224, 0.97) 0%,
+    rgba(247, 235, 224, 0.9) 68%,
+    rgba(247, 235, 224, 0) 100%
+  );
+}
+
+.stageInner {
+  position: relative;
+  z-index: 4;
+  width: min(var(--max), calc(100% - 2rem));
+  margin: 0 auto;
+  padding: 1.5rem 0 1.5rem;
+  pointer-events: none;
+}
+
+.stageInner :is(button, input, select, a, label) {
+  pointer-events: auto;
+}
+
+.stageCopy {
+  max-width: 40rem;
+}
+
 .hero {
-  padding: 1.2rem 0 0.4rem;
+  padding: 0.2rem 0 0.4rem;
 }
 
 .kicker {
@@ -21,7 +61,7 @@
   display: grid;
   gap: 0.1rem;
   font-family: var(--font-brush);
-  font-size: clamp(2.4rem, 6vw, 4.2rem);
+  font-size: clamp(2.05rem, 3.8vw, 3.15rem);
   font-weight: 400;
   color: var(--teal-deep);
   line-height: 1.05;
@@ -37,9 +77,9 @@
 }
 
 .lead {
-  max-width: 40rem;
+  max-width: 36rem;
   margin: 0.9rem 0 0;
-  color: var(--muted);
+  color: #2f454c;
   font-family: var(--font-ui);
   line-height: 1.5;
 }
@@ -62,9 +102,10 @@
   border: 1px solid rgba(23, 88, 100, 0.18);
   border-radius: 999px;
   padding: 0.9rem 4.4rem 0.9rem 1.1rem;
-  background: #fffdf8;
+  background: rgba(255, 253, 248, 0.94);
   color: var(--ink);
   font-family: var(--font-ui);
+  box-shadow: 0 10px 24px rgba(15, 63, 72, 0.08);
 }
 
 .searchClearing {
@@ -119,12 +160,14 @@
   flex-wrap: wrap;
   gap: 0.45rem;
   padding: 0.85rem 0 0.15rem;
+  max-height: 10.5rem;
+  overflow: auto;
 }
 
 .chip {
   flex: 0 0 auto;
   border: 1px solid rgba(23, 88, 100, 0.16);
-  background: rgba(255, 253, 248, 0.9);
+  background: rgba(255, 253, 248, 0.94);
   color: var(--teal-deep);
   border-radius: 999px;
   padding: 0.48rem 0.8rem;
@@ -132,6 +175,7 @@
   font-size: 0.86rem;
   font-weight: 700;
   cursor: pointer;
+  box-shadow: 0 6px 16px rgba(15, 63, 72, 0.06);
 }
 
 .chipOn {
@@ -144,7 +188,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin: 1.1rem auto 0.8rem;
+  margin: 1.4rem auto 0.8rem;
   font-family: var(--font-ui);
 }
 
@@ -331,9 +375,30 @@
   to { transform: none; opacity: 1; }
 }
 
-@media (min-width: 860px) {
+@media (min-width: 900px) {
+  .stageInner {
+    padding-top: 1.8rem;
+  }
+
+  .stageCopy,
+  .toolbar,
+  .chips {
+    width: min(46%, 36rem);
+  }
+
   .grid {
     grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 899px) {
+  .stage {
+    min-height: 720px;
+  }
+
+  .stageInner {
+    padding-bottom: 1.2rem;
+    background: linear-gradient(180deg, rgba(247, 235, 224, 0.88) 0%, rgba(247, 235, 224, 0.62) 58%, rgba(247, 235, 224, 0) 100%);
   }
 }
 

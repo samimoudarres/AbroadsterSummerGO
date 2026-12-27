@@ -21,6 +21,8 @@ export type DirectoryProgram = {
   logoUrl: string | null;
   accent: string;
   website: string | null;
+  latitude: number | null;
+  longitude: number | null;
   boosted: boolean;
   photoUrl: string | null;
   hasInfo: boolean;
@@ -57,6 +59,8 @@ type ProgramRow = {
   logo_url: string | null;
   accent_hex: string | null;
   domains: string[] | null;
+  latitude: number | null;
+  longitude: number | null;
 };
 
 type ProfileLite = {
@@ -71,7 +75,7 @@ type ProfileLite = {
 };
 
 const PROGRAM_SELECT =
-  'id, slug, name, short_name, provider, city, country, logo_url, accent_hex, domains';
+  'id, slug, name, short_name, provider, city, country, logo_url, accent_hex, domains, latitude, longitude';
 
 const DIRECTORY_TTL_MS = 45_000;
 const HELPER_TTL_MS = 60_000;
@@ -215,14 +219,19 @@ async function buildDirectory(): Promise<DirectoryPayload> {
     helpersByProgram.set(programId, list);
   }
 
-  const programs: DirectoryProgram[] = identities.map((identity) => {
+  const programs: DirectoryProgram[] = identities.map((identity, index) => {
     const published = publishedById.get(identity.id);
     const photos = Array.isArray(published?.photo_urls) ? published.photo_urls : [];
     const helpers = helpersByProgram.get(identity.id) ?? [];
     const photoUrl = typeof photos[0] === 'string' ? photos[0] : null;
+    const row = programRows[index];
+    const latitude = Number(row?.latitude);
+    const longitude = Number(row?.longitude);
     return {
       ...identity,
       region: regionForCountry(identity.country),
+      latitude: Number.isFinite(latitude) ? latitude : null,
+      longitude: Number.isFinite(longitude) ? longitude : null,
       boosted: Boolean(published?.listing_boosted_at),
       photoUrl,
       hasInfo: Boolean(

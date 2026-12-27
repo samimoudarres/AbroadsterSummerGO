@@ -1,13 +1,20 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { CursorPlane } from '@/components/programs/CursorPlane';
 import { TiltCard } from '@/components/programs/TiltCard';
 import { normalizeSchoolText } from '@/lib/programs/match';
 import type { DirectoryPayload, DirectoryProgram } from '@/lib/programs/directory';
 import { realProfilePhotoUrl } from '@/lib/programs/photo';
 import { PROSPECTIVE_REGIONS } from '@/lib/programs/regions';
 import styles from './directory.module.css';
+
+const ProgramMapHero = dynamic(
+  () => import('./ProgramMapHero').then((mod) => mod.ProgramMapHero),
+  { ssr: false },
+);
 
 const PAGE_SIZE = 24;
 
@@ -56,6 +63,7 @@ export function ProgramDirectory() {
   const [visible, setVisible] = useState(PAGE_SIZE);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
+  const stageRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -151,7 +159,12 @@ export function ProgramDirectory() {
 
   return (
     <div className={styles.page}>
-      <section className={`wrap ${styles.hero}`}>
+      <section ref={stageRef} className={styles.stage}>
+        <ProgramMapHero programs={filtered} region={region} country={country} city={city} />
+        <CursorPlane stageRef={stageRef} />
+        <div className={styles.stageInner}>
+      <div className={styles.stageCopy}>
+      <section className={styles.hero}>
         <p className={styles.kicker}>Study abroad directory</p>
         <h1 className={styles.title}>
           <span>Find the program.</span>
@@ -163,8 +176,9 @@ export function ProgramDirectory() {
           details, photos, and who you can talk with after you download the app.
         </p>
       </section>
+      </div>
 
-      <section className={`wrap ${styles.toolbar}`}>
+      <section className={styles.toolbar}>
         <div className={styles.searchWrap}>
           <input
             ref={searchRef}
@@ -197,7 +211,7 @@ export function ProgramDirectory() {
         </label>
       </section>
 
-      <section className={`wrap ${styles.chips}`} aria-label="Quick filters">
+      <section className={styles.chips} aria-label="Quick filters">
         {PROSPECTIVE_REGIONS.map((item) => (
           <button
             key={item}
@@ -236,8 +250,8 @@ export function ProgramDirectory() {
       </section>
 
       {countryOptions.length ? (
-        <section className={`wrap ${styles.chips}`} aria-label="Countries">
-          {countryOptions.slice(0, 18).map((item) => (
+        <section className={styles.chips} aria-label="Countries">
+          {(region ? countryOptions : countryOptions.slice(0, 18)).map((item) => (
             <button
               key={item}
               type="button"
@@ -254,7 +268,7 @@ export function ProgramDirectory() {
       ) : null}
 
       {cityOptions.length ? (
-        <section className={`wrap ${styles.chips}`} aria-label="Cities">
+        <section className={styles.chips} aria-label="Cities">
           {cityOptions.map((item) => (
             <button
               key={item}
@@ -267,6 +281,8 @@ export function ProgramDirectory() {
           ))}
         </section>
       ) : null}
+        </div>
+      </section>
 
       <section className={`wrap ${styles.resultsHead}`}>
         <p>

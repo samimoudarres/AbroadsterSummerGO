@@ -1,0 +1,162 @@
+.map {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+}
+
+.map:global(.maplibregl-map) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.map :global(.maplibregl-canvas) {
+  outline: none;
+}
+
+.map :global(.maplibregl-ctrl-bottom-right) {
+  right: 0.7rem;
+  bottom: 0.7rem;
+}
+
+.map :global(.maplibregl-ctrl-group) {
+  border: 0;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 10px 24px rgba(15, 63, 72, 0.16);
+}
+
+.map :global(.maplibregl-ctrl-attrib) {
+  background: rgba(255, 253, 248, 0.82);
+  font-family: var(--font-ui);
+}
+
+.plane {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  width: 72px;
+  height: 72px;
+  margin: -36px 0 0 -36px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 220ms ease;
+  will-change: transform, opacity;
+  filter: drop-shadow(0 10px 12px rgba(15, 63, 72, 0.22));
+}
+
+.planeBody {
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  perspective: 240px;
+}
+
+.planeSvg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.pin,
+.cluster {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  font-family: var(--font-ui);
+}
+
+.pin {
+  display: grid;
+  justify-items: center;
+  gap: 0.12rem;
+}
+
+.pinRing {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 2px solid #fff;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  box-shadow:
+    0 0 0 3px rgba(23, 88, 100, 0.18),
+    0 8px 16px rgba(15, 63, 72, 0.22);
+}
+
+.pinLetter {
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.pinLogo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.pinLabel {
+  max-width: 92px;
+  padding: 0.08rem 0.32rem;
+  border-radius: 999px;
+  background: rgba(255, 253, 248, 0.92);
+  color: #0f3f48;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 4px 10px rgba(15, 63, 72, 0.12);
+  opacity: 0;
+  transform: translateY(-2px);
+  transition: opacity 160ms ease, transform 160ms ease;
+}
+
+.pin:hover .pinLabel,
+.pin:focus-visible .pinLabel {
+  opacity: 1;
+  transform: none;
+}
+
+.cluster {
+  min-width: 46px;
+  height: 46px;
+  padding: 0.2rem 0.45rem;
+  border-radius: 999px;
+  background: #175864;
+  color: #fffdf8;
+  display: grid;
+  place-items: center;
+  box-shadow:
+    0 0 0 4px rgba(23, 88, 100, 0.16),
+    0 10px 18px rgba(15, 63, 72, 0.24);
+}
+
+.cluster strong {
+  font-size: 0.92rem;
+  line-height: 1;
+}
+
+.cluster span {
+  font-size: 0.58rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  opacity: 0.86;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plane {
+    display: none;
+  }
+}
