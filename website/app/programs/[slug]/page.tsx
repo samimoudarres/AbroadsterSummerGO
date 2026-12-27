@@ -1,10 +1,12 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { loadProgramBySlug, loadPublishedProfile } from '@/lib/programs/catalog';
-import { loadPublicHelpers } from '@/lib/programs/directory';
+import { loadProgramDirectory, loadPublicHelpers } from '@/lib/programs/directory';
 import { SOCIAL_FIELDS } from '@/lib/programs/types';
 import { pageMetadata } from '@/lib/seo';
 import { ProgramStudents } from '@/components/programs/ProgramStudents';
+import { ProgramPhotoRail } from '@/components/programs/ProgramPhotoRail';
+import { ProgramIcon } from '@/components/programs/ProgramIcons';
 import { AppStoreBadge } from '@/components/AppStoreBadge';
 import styles from '../programs.module.css';
 
@@ -44,6 +46,20 @@ export default async function ProgramDetailPage({ params }: { params: Promise<{ 
   const draft = published.draft;
   const website = draft.officialWebsite || program.website;
   const highlights = draft.highlights.map((item) => item.trim()).filter(Boolean);
+  let studentCount = helpers.length;
+  try {
+    const directory = await loadProgramDirectory();
+    studentCount = directory.programs.find((row) => row.id === program.id)?.studentCount ?? helpers.length;
+  } catch {
+    studentCount = helpers.length;
+  }
+  const logo = draft.logoUrl || program.logoUrl;
+  const initials = (program.shortName || program.name)
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() || '')
+    .join('');
   const details = [
     ['Location', draft.locations || [program.city, program.country].filter(Boolean).join(', ') || NOT_UPLOADED],
     ['Program cost', draft.programCost || NOT_UPLOADED],
@@ -59,45 +75,119 @@ export default async function ProgramDetailPage({ params }: { params: Promise<{ 
 
   return (
     <div className={`wrap ${styles.page}`}>
-      <p>
-        <Link className={styles.link} href="/programs">
-          All programs
-        </Link>
-      </p>
-      <div className={styles.hero}>
-        <div>
-          {published.boosted ? <span className={styles.boost}>Boosted listing</span> : null}
-          <h1 className={styles.title}>{program.name}</h1>
+      <Link className={styles.back} href="/programs">
+        All programs
+      </Link>
+
+      <header className={styles.header}>
+        {logo ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img className={styles.logo} src={logo} alt="" />
+        ) : (
+          <div className={styles.logoFallback} style={{ background: program.accent }}>
+            {initials || 'P'}
+          </div>
+        )}
+        <div className={styles.headerCopy}>
+          {published.boosted ? <p className={styles.meta}>Boosted listing</p> : null}
+          <h1>{program.name}</h1>
           <p className={styles.meta}>{[program.city, program.country].filter(Boolean).join(', ')}</p>
-          {website ? (
-            <p>
-              <a className={styles.link} href={website} target="_blank" rel="noopener noreferrer">
-                Official website
-              </a>
+          {studentCount > 0 ? (
+            <p className={styles.meta}>
+              {studentCount} student{studentCount === 1 ? '' : 's'} on Abroadster
             </p>
+          ) : null}
+          {website ? (
+            <a className={styles.link} href={website} target="_blank" rel="noopener noreferrer">
+              Official website
+            </a>
           ) : (
             <p className={styles.meta}>Official website unavailable</p>
           )}
-          <div className={styles.block}>
-            <h2>Overview</h2>
-            <p>
-              {draft.overview ||
-                `${program.name} is listed on Abroadster. Details not uploaded by the institution are left blank.`}
-            </p>
+        </div>
+      </header>
+
+      <ProgramStudents helpers={helpers} studentCount={studentCount} />
+
+      <section className={styles.section}>
+        <h2 className={styles.sectionTitle}>Program Overview</h2>
+        <div className={styles.card}>
+          <p className={styles.body}>
+            {draft.overview ||
+              `${program.name} is listed on Abroadster. Details not uploaded by the institution are left blank.`}
+          </p>
+        </div>
+      </section>
+
+      <ProgramPhotoRail photos={draft.photoUrls} />
+
+      <section className={styles.section}>
+        <h2 className={styles.sectionTitle}>Program Highlights</h2>
+        <div className={styles.card}>
+          <div className={styles.highlightGrid}>
+            {(highlights.length ? highlights : [NOT_UPLOADED]).map((item, index) => (
+              <div key={`${item}-${index}`} className={styles.highlightRow}>
+                <span className={styles.spark} aria-hidden="true">
+                  <ProgramIcon name="Spark" />
+                </span>
+                <p className={`${styles.highlightText} ${!highlights.length ? styles.emptyDetail : ''}`}>
+                  {item}
+                </p>
+              </div>
+            ))}
           </div>
         </div>
-        {draft.photoUrls[0] ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img className={styles.cover} src={draft.photoUrls[0]} alt="" />
-        ) : program.logoUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img className={styles.cover} src={program.logoUrl} alt="" />
-        ) : (
-          <div className={styles.cover} />
-        )}
-      </div>
+      </section>
 
-      <ProgramStudents helpers={helpers} />
+      <section className={styles.section}>
+        <h2 className={styles.sectionTitle}>Program Details</h2>
+        <div className={styles.detailGrid}>
+          {details.map(([label, value]) => (
+            <article key={label} className={styles.detailCard}>
+              <div className={styles.detailHead}>
+                <span className={styles.detailIcon} aria-hidden="true">
+                  <ProgramIcon name={label} />
+                </span>
+                <span>{label}</span>
+              </div>
+              <p className={`${styles.detailValue} ${value === NOT_UPLOADED ? styles.emptyDetail : ''}`}>
+                {value}
+              </p>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className={styles.section}>
+        <h2 className={styles.sectionTitle}>Follow Us</h2>
+        <div className={styles.socialRow}>
+          {SOCIAL_FIELDS.map((item) => {
+            const href = draft.social[item.key];
+            if (!href) {
+              return (
+                <span key={item.key} className={`${styles.socialBtn} ${styles.socialBtnOff}`} aria-hidden="true">
+                  <ProgramIcon name={item.label} />
+                </span>
+              );
+            }
+            return (
+              <a
+                key={item.key}
+                className={styles.socialBtn}
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={item.label}
+              >
+                <ProgramIcon name={item.label} />
+              </a>
+            );
+          })}
+        </div>
+        {!SOCIAL_FIELDS.some((item) => draft.social[item.key]) ? (
+          <p className={styles.meta}>Social links open only when the program uploads them.</p>
+        ) : null}
+      </section>
 
       <div className={styles.appCta}>
         <div>
@@ -108,73 +198,6 @@ export default async function ProgramDetailPage({ params }: { params: Promise<{ 
           </p>
         </div>
         <AppStoreBadge height={52} />
-      </div>
-
-      {draft.photoUrls.length ? (
-        <div className={styles.block}>
-          <h2>Photos</h2>
-          <div className={styles.photos}>
-            {draft.photoUrls.map((url) => (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img key={url} src={url} alt="" />
-            ))}
-          </div>
-        </div>
-      ) : (
-        <div className={styles.block}>
-          <h2>Photos</h2>
-          <p className={styles.meta}>Photos appear here when the program uploads them.</p>
-        </div>
-      )}
-
-      <div className={styles.block}>
-        <h2>Highlights</h2>
-        {highlights.length ? (
-          <ul>
-            {highlights.map((item) => (
-              <li key={item}>{item}</li>
-            ))}
-          </ul>
-        ) : (
-          <p className={styles.meta}>{NOT_UPLOADED}</p>
-        )}
-      </div>
-
-      <div className={styles.block}>
-        <h2>Program details</h2>
-        <div className={styles.details}>
-          {details.map(([label, value]) => (
-            <div key={label}>
-              <strong>{label}</strong>
-              <p className={value === NOT_UPLOADED ? styles.emptyDetail : undefined}>{value}</p>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <div className={styles.block}>
-        <h2>Links</h2>
-        <p>
-          {SOCIAL_FIELDS.map((item) => {
-            const href = draft.social[item.key];
-            if (!href) return null;
-            return (
-              <a
-                key={item.key}
-                className={styles.link}
-                href={href}
-                target="_blank"
-                rel="noopener noreferrer"
-                style={{ marginRight: 12 }}
-              >
-                {item.label}
-              </a>
-            );
-          })}
-        </p>
-        {!SOCIAL_FIELDS.some((item) => draft.social[item.key]) ? (
-          <p className={styles.meta}>Social links open only when the program uploads them.</p>
-        ) : null}
       </div>
     </div>
   );

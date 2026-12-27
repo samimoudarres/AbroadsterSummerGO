@@ -1,4 +1,5 @@
 import { pageMetadata } from '@/lib/seo';
+import styles from './programs.module.css';
 
 export const metadata = pageMetadata({
   title: 'Study Abroad Programs',
@@ -8,5 +9,5 @@ export const metadata = pageMetadata({
 });
 
 export default function ProgramsLayout({ children }: { children: React.ReactNode }) {
-  return children;
+  return <div className={styles.scope}>{children}</div>;
 }

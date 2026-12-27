@@ -315,7 +315,11 @@ export function ProgramDirectory() {
                     </p>
                     <div className={styles.cardFoot}>
                       <strong className={styles.count}>
-                        {program.studentCount} student{program.studentCount === 1 ? '' : 's'}
+                        {program.studentCount <= 0
+                          ? 'No students on Abroadster yet'
+                          : program.studentCount === 1
+                            ? 'Reach out to 1 student on Abroadster'
+                            : `Reach out to ${program.studentCount} students on Abroadster`}
                       </strong>
                       <AvatarStack program={program} />
                     </div>

@@ -5,75 +5,61 @@ import type { PublicHelper } from '@/lib/programs/directory';
 import { DownloadGate } from './DownloadGate';
 import styles from '../../app/programs/programs.module.css';
 
-export function ProgramStudents({ helpers }: { helpers: PublicHelper[] }) {
-  const [gateName, setGateName] = useState<string | null>(null);
+function reachOutLabel(count: number) {
+  if (count <= 0) return 'No students on Abroadster yet';
+  if (count === 1) return 'Reach out to 1 student on Abroadster';
+  return `Reach out to ${count} students on Abroadster`;
+}
+
+export function ProgramStudents({
+  helpers,
+  studentCount,
+}: {
+  helpers: PublicHelper[];
+  studentCount: number;
+}) {
+  const [gateOpen, setGateOpen] = useState(false);
+  const count = Math.max(studentCount, helpers.length);
+  const faces = helpers.slice(0, 6);
 
   return (
-    <div className={styles.block}>
-      <h2>Talk with students</h2>
-      {helpers.length === 0 ? (
-        <p className={styles.meta}>
-          No current or alumni students from this program are available to answer
-          questions yet.
-        </p>
-      ) : (
-        <>
-          <div className={styles.avatarRow}>
-            {helpers.slice(0, 6).map((helper, index) => (
-              <span key={`${helper.firstName}-${index}`} className={styles.face}>
-                {helper.avatarUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={helper.avatarUrl} alt="" />
-                ) : (
-                  helper.firstName.slice(0, 1)
-                )}
-              </span>
-            ))}
-            <p>
-              {helpers.length === 1
-                ? `${helpers[0].firstName} is in this program`
-                : `${helpers[0].firstName} and ${helpers.length - 1} other${
-                    helpers.length === 2 ? '' : 's'
-                  }`}
-            </p>
-          </div>
-          <div className={styles.studentList}>
-            {helpers.map((helper, index) => (
-              <div key={`${helper.firstName}-${index}`} className={styles.studentRow}>
-                <span className={styles.face}>
+    <section className={styles.section}>
+      <h2 className={styles.sectionTitle}>Talk with students</h2>
+      <div className={styles.card}>
+        {count === 0 ? (
+          <p className={styles.meta}>
+            No current or alumni students from this program are available to answer
+            questions yet.
+          </p>
+        ) : (
+          <div className={styles.studentPreview}>
+            <div className={styles.avatarRow} aria-hidden="true">
+              {faces.map((helper, index) => (
+                <span key={`${helper.avatarUrl || 'face'}-${index}`} className={styles.face}>
                   {helper.avatarUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={helper.avatarUrl} alt="" />
-                  ) : (
-                    helper.firstName.slice(0, 1)
-                  )}
+                  ) : null}
                 </span>
-                <div>
-                  <strong>{helper.firstName}</strong>
-                  <p className={styles.meta}>
-                    {[helper.homeUniversity, helper.participantStatus, helper.semester]
-                      .filter(Boolean)
-                      .join(' · ')}
-                    {helper.verified ? ' · Verified student' : ''}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className={styles.ask}
-                  onClick={() => setGateName(helper.firstName)}
-                >
-                  Reach out
-                </button>
-              </div>
-            ))}
+              ))}
+            </div>
+            <div className={styles.studentPreviewCopy}>
+              <strong>{reachOutLabel(count)}</strong>
+              <p className={styles.meta}>
+                Download Abroadster to message students from this program.
+              </p>
+            </div>
+            <button
+              type="button"
+              className={styles.ask}
+              onClick={() => setGateOpen(true)}
+            >
+              Reach out
+            </button>
           </div>
-        </>
-      )}
-      <DownloadGate
-        open={gateName != null}
-        studentName={gateName ?? undefined}
-        onClose={() => setGateName(null)}
-      />
-    </div>
+        )}
+      </div>
+      <DownloadGate open={gateOpen} onClose={() => setGateOpen(false)} />
+    </section>
   );
 }
