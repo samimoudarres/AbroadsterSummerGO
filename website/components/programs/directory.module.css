@@ -39,6 +39,33 @@
   pointer-events: auto;
 }
 
+.scrollCue {
+  position: absolute;
+  right: 1.2rem;
+  bottom: 1.15rem;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  border: 0;
+  border-radius: 999px;
+  padding: 0.7rem 0.95rem 0.7rem 1.05rem;
+  background: rgba(15, 63, 72, 0.92);
+  color: #fffdf8;
+  font-family: var(--font-ui);
+  font-size: 0.86rem;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 12px 28px rgba(15, 63, 72, 0.24);
+  animation: cuePulse 1.5s ease-in-out infinite;
+}
+
+.scrollCue svg {
+  width: 18px;
+  height: 18px;
+  animation: cueBounce 1.15s ease-in-out infinite;
+}
+
 .stageCopy {
   max-width: 40rem;
 }
@@ -330,6 +357,16 @@
   to { background-position: -100% 0; }
 }
 
+@keyframes cuePulse {
+  0%, 100% { transform: translateY(0) scale(1); box-shadow: 0 12px 28px rgba(15, 63, 72, 0.24); }
+  50% { transform: translateY(-5px) scale(1.03); box-shadow: 0 16px 32px rgba(15, 63, 72, 0.3); }
+}
+
+@keyframes cueBounce {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(4px); }
+}
+
 @media (min-width: 900px) {
   .stageInner {
     padding-top: 1.8rem;
@@ -355,6 +392,11 @@
     padding-bottom: 1.2rem;
     background: linear-gradient(180deg, rgba(247, 235, 224, 0.88) 0%, rgba(247, 235, 224, 0.62) 58%, rgba(247, 235, 224, 0) 100%);
   }
+
+  .scrollCue {
+    right: 0.85rem;
+    bottom: 0.85rem;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -362,7 +404,9 @@
   .card,
   .count,
   .skeleton,
-  .searchClearing {
+  .searchClearing,
+  .scrollCue,
+  .scrollCue svg {
     animation: none;
     transition: none;
     filter: none;

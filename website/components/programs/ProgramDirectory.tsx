@@ -56,8 +56,10 @@ export function ProgramDirectory() {
   const [country, setCountry] = useState<string | null>(null);
   const [city, setCity] = useState<string | null>(null);
   const [visible, setVisible] = useState(PAGE_SIZE);
+  const [showScrollCue, setShowScrollCue] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const stageRef = useRef<HTMLElement>(null);
+  const resultsRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -116,6 +118,30 @@ export function ProgramDirectory() {
     setVisible(PAGE_SIZE);
   }, [query, region, country, city]);
 
+  useEffect(() => {
+    if (!city) {
+      setShowScrollCue(false);
+      return;
+    }
+    const update = () => {
+      const stage = stageRef.current;
+      if (!stage) return;
+      const rect = stage.getBoundingClientRect();
+      setShowScrollCue(rect.bottom > window.innerHeight * 0.42);
+    };
+    update();
+    window.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update);
+    return () => {
+      window.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+    };
+  }, [city]);
+
+  function scrollToPrograms() {
+    resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
   function clearSearch() {
     if (!query) return;
     setClearing(true);
@@ -147,12 +173,10 @@ export function ProgramDirectory() {
         <p className={styles.kicker}>Study abroad directory</p>
         <h1 className={styles.title}>
           <span>Find the program.</span>
-          <span>See who is already there.</span>
+          <span>Ask students already there.</span>
         </h1>
         <p className={styles.lead}>
-          Search the same study abroad programs students use in Abroadster. Programs
-          with the most students on the app show up first. Open a listing to read
-          details, photos, and who you can talk with after you download the app.
+          Search where you want to study and find the best program for you.
         </p>
       </section>
       </div>
@@ -225,9 +249,24 @@ export function ProgramDirectory() {
         </section>
       ) : null}
         </div>
+        {showScrollCue ? (
+          <button type="button" className={styles.scrollCue} onClick={scrollToPrograms}>
+            <span>Scroll to discover</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M12 4v14M6 13l6 6 6-6"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </button>
+        ) : null}
       </section>
 
-      <section className={`wrap ${styles.resultsHead}`}>
+      <section ref={resultsRef} className={`wrap ${styles.resultsHead}`}>
         <p>
           {loading
             ? 'Loading programs'

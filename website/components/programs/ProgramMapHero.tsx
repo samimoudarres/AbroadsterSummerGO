@@ -17,6 +17,7 @@ import {
   cityHeatPoints,
   clusterPrograms,
   programsWithCoords,
+  spreadCityPins,
   type MapProgramPin,
   type ProgramCluster,
 } from '@/lib/programs/mapCluster';
@@ -30,6 +31,7 @@ const EUROPE_BOUNDS: [[number, number], [number, number]] = [
 const MAP_STYLE = 'https://tiles.openfreemap.org/styles/positron';
 const CLUSTER_SIZE = 54;
 const PIN_SIZE = 36;
+const FALLBACK_GLOBE = '/programs-fallback-globe.png';
 
 type LogoStatus = 'loading' | 'ok' | 'fail';
 
@@ -151,8 +153,8 @@ function pumpLogoQueue() {
     const img = new Image();
     img.decoding = 'async';
     img.onload = () => {
-      const ok = img.naturalWidth >= 8 && img.naturalHeight >= 8;
-      logoStatus.set(url, ok ? 'ok' : 'fail');
+      const usable = img.naturalWidth >= 24 && img.naturalHeight >= 24;
+      logoStatus.set(url, usable ? 'ok' : 'fail');
       logoActive -= 1;
       const waiters = logoWaiters.get(url) || [];
       logoWaiters.delete(url);
@@ -186,10 +188,10 @@ function preloadLogo(url: string, onDone: () => void) {
   pumpLogoQueue();
 }
 
-function loadedLogo(program: DirectoryProgram) {
+function pinDisplayUrl(program: DirectoryProgram) {
   const url = mapLogoUrl(program.logoUrl);
-  if (!url) return null;
-  return logoStatus.get(url) === 'ok' ? url : null;
+  if (!url) return FALLBACK_GLOBE;
+  return logoStatus.get(url) === 'ok' ? url : FALLBACK_GLOBE;
 }
 
 function clusterFaces(cluster: ProgramCluster) {
@@ -199,9 +201,10 @@ function clusterFaces(cluster: ProgramCluster) {
   const faces: { url: string; name: string }[] = [];
   const seen = new Set<string>();
   for (const member of ranked) {
-    const url = loadedLogo(member);
-    if (!url || seen.has(url)) continue;
-    seen.add(url);
+    const url = pinDisplayUrl(member);
+    const key = url === FALLBACK_GLOBE ? `${FALLBACK_GLOBE}:${member.id}` : url;
+    if (seen.has(key)) continue;
+    seen.add(key);
     faces.push({ url, name: member.shortName || member.name });
     if (faces.length >= 4) break;
   }
@@ -222,7 +225,7 @@ function buildLogoPin(program: MapProgramPin, logoUrl: string) {
   const img = document.createElement('img');
   img.src = logoUrl;
   img.alt = '';
-  img.className = styles.pinLogo;
+  img.className = logoUrl === FALLBACK_GLOBE ? `${styles.pinLogo} ${styles.pinFallback}` : styles.pinLogo;
   img.decoding = 'async';
   ring.appendChild(img);
 
@@ -249,7 +252,7 @@ function buildLogoCluster(cluster: ProgramCluster, faces: { url: string; name: s
     const img = document.createElement('img');
     img.src = faces[0].url;
     img.alt = '';
-    img.className = styles.pinLogo;
+    img.className = faces[0].url === FALLBACK_GLOBE ? `${styles.pinLogo} ${styles.pinFallback}` : styles.pinLogo;
     img.decoding = 'async';
     wrap.appendChild(img);
     return wrap;
@@ -271,6 +274,7 @@ function buildLogoCluster(cluster: ProgramCluster, faces: { url: string; name: s
     img.src = face.url;
     img.alt = '';
     img.decoding = 'async';
+    if (face.url === FALLBACK_GLOBE) img.className = styles.pinFallback;
     chip.appendChild(img);
     wrap.appendChild(chip);
   });
@@ -355,7 +359,7 @@ export function ProgramMapHero({ programs, region, country, city }: Props) {
       const focus = focusRef.current;
       const focused = Boolean(focus.region || focus.country || focus.city);
       const coordPins = focused ? programsWithCoords(programsRef.current) : [];
-      const pins = coordPins.filter((program) => Boolean(loadedLogo(program)));
+      const pins = coordPins;
       const source = map.getSource('student-heat') as GeoJSONSource | undefined;
       if (source) source.setData(heatGeoJson(coordPins));
       const heatOn = focused && coordPins.length ? 'visible' : 'none';
@@ -368,7 +372,16 @@ export function ProgramMapHero({ programs, region, country, city }: Props) {
       }
 
       const keep = new Set<string>();
-      const clusters = clusterPrograms(pins, map.getZoom());
+      const clusters =
+        focus.city || map.getZoom() >= 11.4
+          ? spreadCityPins(pins, map.getZoom()).map((program) => ({
+              id: `program:${program.id}`,
+              latitude: program.latitude,
+              longitude: program.longitude,
+              members: [program],
+              studentCount: program.studentCount,
+            }))
+          : clusterPrograms(pins, map.getZoom());
       for (const cluster of clusters) {
         const faces = clusterFaces(cluster);
         if (!faces.length) continue;
@@ -442,12 +455,13 @@ export function ProgramMapHero({ programs, region, country, city }: Props) {
         return;
       }
 
-      const bounds = boundsForPrograms(pins);
+      const framed = focus.city ? spreadCityPins(pins, 12.1) : pins;
+      const bounds = boundsForPrograms(framed);
       if (!bounds) {
         scheduleRender();
         return;
       }
-      flyToBounds(map, bounds, true, focus.city ? 12.4 : focus.country ? 7.2 : 5.4);
+      flyToBounds(map, bounds, true, focus.city ? 13.1 : focus.country ? 7.2 : 5.4);
       scheduleRender();
     };
 

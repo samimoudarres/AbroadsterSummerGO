@@ -58,7 +58,7 @@ export function CursorPlane({ stageRef }: Props) {
       lastY = y;
       plane.style.transform = `translate3d(${x}px, ${y}px, 0) rotate(${heading}deg)`;
       const body = plane.querySelector(`.${styles.planeBody}`) as HTMLElement | null;
-      if (body) body.style.transform = `rotateX(46deg) rotateY(${bank}deg)`;
+      if (body) body.style.transform = `rotateX(42deg) rotateY(${bank}deg)`;
       const settled =
         Math.hypot(targetX - x, targetY - y) < 0.2 && Math.abs(delta) < 0.15 && Math.abs(bank) < 0.2;
       if (settled) {
@@ -120,12 +120,12 @@ export function CursorPlane({ stageRef }: Props) {
     <div ref={planeRef} className={styles.plane} aria-hidden="true">
       <div className={styles.planeShadow} />
       <div className={styles.planeBody}>
-        <svg viewBox="0 0 120 72" className={styles.planeSvg}>
+        <svg viewBox="0 0 96 80" className={styles.planeSvg}>
           <defs>
             <linearGradient id="planeFuselage" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="#ffffff" />
-              <stop offset="48%" stopColor="#f4f7f8" />
-              <stop offset="100%" stopColor="#c9d7db" />
+              <stop offset="46%" stopColor="#f3f6f7" />
+              <stop offset="100%" stopColor="#c5d4d8" />
             </linearGradient>
             <linearGradient id="planeWingTop" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="#3b8d9a" />
@@ -136,29 +136,30 @@ export function CursorPlane({ stageRef }: Props) {
               <stop offset="100%" stopColor="#0f3f48" />
             </linearGradient>
           </defs>
+          <path d="M34 40 L18 14.5 L28.5 16.2 L46 36.5 Z" fill="url(#planeWingTop)" />
+          <path d="M34 40 L18 65.5 L28.5 63.8 L46 43.5 Z" fill="url(#planeWingBottom)" />
+          <path d="M27.2 22.8 L24.4 18.6 L29.6 19.4 Z" fill="#0f3f48" />
+          <path d="M27.2 57.2 L24.4 61.4 L29.6 60.6 Z" fill="#0f3f48" />
+          <ellipse cx="39.5" cy="24.8" rx="5.4" ry="2.3" fill="#123f48" />
+          <ellipse cx="39.5" cy="55.2" rx="5.4" ry="2.3" fill="#123f48" />
+          <ellipse cx="41.6" cy="24.8" rx="1.5" ry="1.5" fill="#d7e6ea" />
+          <ellipse cx="41.6" cy="55.2" rx="1.5" ry="1.5" fill="#d7e6ea" />
           <path
-            d="M18 36c8-1.4 22-8.8 34-18.6 2.2 4.8 3.4 10.4 3.6 16.2H18z"
-            fill="url(#planeWingTop)"
-          />
-          <path
-            d="M18 36c8 1.4 22 8.8 34 18.6-2.2-4.8-3.4-10.4-3.6-16.2H18z"
-            fill="url(#planeWingBottom)"
-          />
-          <path
-            d="M28 36c10-1.2 28-2.2 48-1.6 12 .4 22 1.6 30 3.2-8 1.8-18 3-30 3.4-20 .6-38-.4-48-1.6-3.2-.4-5.2-1.4-5.2-1.7s2-1.3 5.2-1.7z"
+            d="M22 40c0-4.4 4.8-7.2 14.5-7.6 12-.5 26.2.2 36.8 2.2 5.4 1 9.4 2.8 11.2 5.4-1.8 2.6-5.8 4.4-11.2 5.4-10.6 2-24.8 2.7-36.8 2.2C26.8 47.2 22 44.4 22 40z"
             fill="url(#planeFuselage)"
             stroke="#175864"
-            strokeWidth="1.1"
+            strokeWidth="1.15"
           />
-          <path d="M96 34.2c6.4.4 12.2 1.4 16.4 2.6-4.2 1.3-10 2.3-16.4 2.7z" fill="#b4533a" />
-          <path d="M34 35.2h10.5l-1.6 4.4H35.2z" fill="#d7e6ea" />
-          <path d="M48 35.1h8.4l-1.2 4.2H49z" fill="#d7e6ea" />
-          <path d="M60 35.1h8.4l-1.2 4.2H61z" fill="#d7e6ea" />
-          <path d="M72 35.2h7.6l-1.1 4H73z" fill="#d7e6ea" />
-          <ellipse cx="46" cy="24.5" rx="5.2" ry="2.1" fill="#0f3f48" />
-          <ellipse cx="46" cy="47.5" rx="5.2" ry="2.1" fill="#0f3f48" />
-          <path d="M24 36l-8-7.2 2.2 7.2L16 43.2z" fill="#175864" />
-          <circle cx="90" cy="36.2" r="1.5" fill="#0f3f48" />
+          <path d="M73.5 37.2c5.6.5 10.2 1.6 13.4 2.8-3.2 1.2-7.8 2.3-13.4 2.8z" fill="#b4533a" />
+          <path d="M28.5 37.4h7.2c.8 0 1.3.8 1.1 1.6l-.5 2.2h-6.4c-1.2 0-2-.8-2-1.9s.6-1.9 1.6-1.9z" fill="#d7e6ea" />
+          <rect x="38.2" y="37.6" width="4.4" height="4.8" rx="1" fill="#d7e6ea" />
+          <rect x="44.4" y="37.6" width="4.4" height="4.8" rx="1" fill="#d7e6ea" />
+          <rect x="50.6" y="37.6" width="4.4" height="4.8" rx="1" fill="#d7e6ea" />
+          <rect x="56.8" y="37.6" width="4.4" height="4.8" rx="1" fill="#d7e6ea" />
+          <rect x="63" y="37.6" width="4.2" height="4.8" rx="1" fill="#d7e6ea" />
+          <path d="M24.5 40 L16.8 31.2 L20.6 40 L16.8 48.8 Z" fill="#175864" />
+          <path d="M20.2 40 L14.6 34.8 L17.4 40 L14.6 45.2 Z" fill="#2a7a88" />
+          <circle cx="78.8" cy="40" r="1.45" fill="#0f3f48" />
         </svg>
       </div>
     </div>

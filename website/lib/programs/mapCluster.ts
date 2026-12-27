@@ -48,40 +48,79 @@ export function programsWithCoords(programs: DirectoryProgram[]): MapProgramPin[
   );
 }
 
-function spreadCoincident(programs: MapProgramPin[], radiusKm = 0.18): MapProgramPin[] {
+function metersPerPixel(latitude: number, zoom: number) {
+  return (156543.03392 * Math.cos((latitude * Math.PI) / 180)) / 2 ** zoom;
+}
+
+function offsetByMeters(
+  latitude: number,
+  longitude: number,
+  eastMeters: number,
+  northMeters: number,
+) {
+  const dLat = northMeters / 111320;
+  const cosLat = Math.cos((latitude * Math.PI) / 180);
+  const dLng = eastMeters / (111320 * Math.max(0.2, cosLat));
+  return { latitude: latitude + dLat, longitude: longitude + dLng };
+}
+
+export function spreadCityPins(programs: MapProgramPin[], zoom: number, minPx = 46): MapProgramPin[] {
   if (programs.length < 2) return programs;
-  const groups = new Map<string, MapProgramPin[]>();
-  for (const program of programs) {
-    const key = `${program.latitude.toFixed(4)},${program.longitude.toFixed(4)}`;
-    const list = groups.get(key);
-    if (list) list.push(program);
-    else groups.set(key, [program]);
-  }
-  const spread: MapProgramPin[] = [];
-  for (const members of groups.values()) {
-    if (members.length === 1) {
-      spread.push(members[0]);
-      continue;
+  const sorted = [...programs].sort(
+    (a, b) => b.studentCount - a.studentCount || a.name.localeCompare(b.name),
+  );
+  const originLat = sorted.reduce((sum, program) => sum + program.latitude, 0) / sorted.length;
+  const pxMeters = metersPerPixel(originLat, zoom);
+  const minMeters = minPx * pxMeters;
+  const points = sorted.map((program, index) => {
+    const east = ((program.longitude - sorted[0].longitude) * 111320 * Math.cos((originLat * Math.PI) / 180));
+    const north = (program.latitude - sorted[0].latitude) * 111320;
+    const jitter = index === 0 ? 0 : 0.8;
+    const angle = index * 2.399963;
+    return {
+      program,
+      east: east + Math.cos(angle) * jitter,
+      north: north + Math.sin(angle) * jitter,
+    };
+  });
+
+  for (let iter = 0; iter < 48; iter += 1) {
+    for (let i = 0; i < points.length; i += 1) {
+      for (let j = i + 1; j < points.length; j += 1) {
+        let dx = points[j].east - points[i].east;
+        let dy = points[j].north - points[i].north;
+        let dist = Math.hypot(dx, dy);
+        if (dist >= minMeters) continue;
+        if (dist < 0.01) {
+          const angle = (i + 1) * 2.399963;
+          dx = Math.cos(angle);
+          dy = Math.sin(angle);
+          dist = 1;
+        }
+        const push = (minMeters - dist) / 2;
+        dx /= dist;
+        dy /= dist;
+        points[i].east -= dx * push;
+        points[i].north -= dy * push;
+        points[j].east += dx * push;
+        points[j].north += dy * push;
+      }
     }
-    const ring = radiusKm + Math.min(0.7, (members.length - 2) * 0.014);
-    members.forEach((program, index) => {
-      const theta = (2 * Math.PI * index) / members.length - Math.PI / 2;
-      const dLat = (ring * Math.cos(theta)) / 111.32;
-      const cosLat = Math.cos((program.latitude * Math.PI) / 180);
-      const dLng = (ring * Math.sin(theta)) / (111.32 * Math.max(0.2, cosLat));
-      spread.push({
-        ...program,
-        latitude: program.latitude + dLat,
-        longitude: program.longitude + dLng,
-      });
-    });
   }
-  return spread;
+
+  return points.map(({ program, east, north }) => {
+    const next = offsetByMeters(sorted[0].latitude, sorted[0].longitude, east, north);
+    return {
+      ...program,
+      latitude: next.latitude,
+      longitude: next.longitude,
+    };
+  });
 }
 
 export function clusterPrograms(programs: MapProgramPin[], zoom: number): ProgramCluster[] {
   if (zoom >= 11.4) {
-    return spreadCoincident(programs).map((program) => ({
+    return spreadCityPins(programs, zoom).map((program) => ({
       id: `program:${program.id}`,
       latitude: program.latitude,
       longitude: program.longitude,
