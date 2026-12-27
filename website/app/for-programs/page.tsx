@@ -7,7 +7,7 @@ import styles from './for-programs.module.css';
 export const metadata = pageMetadata({
   title: 'For Study Abroad Programs',
   description:
-    'Upload your study abroad program information on Abroadster so prospective students see a complete page, can message current students, and find your program first.',
+    'Upload your study abroad program information on Abroadster so prospective students see a complete page and can message current students.',
   path: '/for-programs',
 });
 
