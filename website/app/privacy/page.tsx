@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import { pageMetadata } from '@/lib/seo';
 import { LegalDoc } from '@/components/LegalDoc';
 import { PrivacySummary } from '@/components/PrivacySummary';
 import {
@@ -7,12 +7,12 @@ import {
   PRIVACY_POLICY_TITLE,
 } from '@/lib/legal/privacy';
 
-export const metadata: Metadata = {
-  alternates: { canonical: '/privacy' },
+export const metadata = pageMetadata({
   title: 'Privacy Policy',
   description:
     'Abroadster Privacy Policy: how we collect, use, and protect your information.',
-};
+  path: '/privacy',
+});
 
 export default function PrivacyPage() {
   return (
