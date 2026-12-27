@@ -1,6 +1,7 @@
 import { getSupabaseAdmin } from '@/lib/admin/supabaseAdmin';
 import { mapIdentity } from './catalog';
 import { programLabelMatches, studentCountsForPrograms } from './match';
+import { realProfilePhotoUrl } from './photo';
 import { regionForCountry } from './regions';
 
 export type DirectoryStudentPreview = {
@@ -71,6 +72,7 @@ type ProfileLite = {
 
 const PROGRAM_SELECT =
   'id, slug, name, short_name, provider, city, country, logo_url, accent_hex, domains';
+
 const DIRECTORY_TTL_MS = 45_000;
 const HELPER_TTL_MS = 60_000;
 
@@ -230,10 +232,13 @@ async function buildDirectory(): Promise<DirectoryPayload> {
       ),
       studentCount: studentCounts[identity.id] ?? 0,
       helperCount: helpers.length,
-      previewStudents: helpers.slice(0, 4).map((helper) => ({
-        firstName: helper.first_name?.trim() || 'Student',
-        avatarUrl: helper.avatar_url || null,
-      })),
+      previewStudents: helpers
+        .filter((helper) => realProfilePhotoUrl(helper.avatar_url))
+        .slice(0, 4)
+        .map((helper) => ({
+          firstName: helper.first_name?.trim() || 'Student',
+          avatarUrl: realProfilePhotoUrl(helper.avatar_url),
+        })),
       publishedAt: published?.published_at ? String(published.published_at) : null,
     };
   });
@@ -286,11 +291,14 @@ export async function loadPublicHelpers(program: {
   const rows = profiles
     .filter((profile) => helpPrefs.get(profile.id) !== false)
     .filter((profile) => programLabelMatches(program, String(profile.study_abroad_program || '')))
-    .sort((a, b) => String(a.first_name || '').localeCompare(String(b.first_name || '')))
+    .sort((a, b) => {
+      const photoDelta = Number(Boolean(realProfilePhotoUrl(b.avatar_url))) - Number(Boolean(realProfilePhotoUrl(a.avatar_url)));
+      return photoDelta || String(a.first_name || '').localeCompare(String(b.first_name || ''));
+    })
     .slice(0, 40)
     .map((profile) => ({
       firstName: profile.first_name?.trim() || 'Student',
-      avatarUrl: profile.avatar_url || null,
+      avatarUrl: realProfilePhotoUrl(profile.avatar_url),
       homeUniversity:
         profile.location_privacy === 'hidden' ? '' : String(profile.home_university || ''),
       semester: profile.semester,

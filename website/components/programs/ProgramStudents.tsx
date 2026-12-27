@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import type { PublicHelper } from '@/lib/programs/directory';
+import { realProfilePhotoUrl } from '@/lib/programs/photo';
 import { DownloadGate } from './DownloadGate';
 import styles from '../../app/programs/programs.module.css';
 
@@ -20,7 +21,7 @@ export function ProgramStudents({
 }) {
   const [gateOpen, setGateOpen] = useState(false);
   const count = Math.max(studentCount, helpers.length);
-  const faces = helpers.slice(0, 6);
+  const faces = helpers.filter((helper) => Boolean(realProfilePhotoUrl(helper.avatarUrl))).slice(0, 6);
 
   return (
     <section className={styles.section}>
@@ -33,16 +34,16 @@ export function ProgramStudents({
           </p>
         ) : (
           <div className={styles.studentPreview}>
-            <div className={styles.avatarRow} aria-hidden="true">
-              {faces.map((helper, index) => (
-                <span key={`${helper.avatarUrl || 'face'}-${index}`} className={styles.face}>
-                  {helper.avatarUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={helper.avatarUrl} alt="" />
-                  ) : null}
-                </span>
-              ))}
-            </div>
+            {faces.length ? (
+              <div className={styles.avatarRow} aria-hidden="true">
+                {faces.map((helper, index) => (
+                  <span key={`${helper.avatarUrl}-${index}`} className={styles.face}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={helper.avatarUrl || ''} alt="" />
+                  </span>
+                ))}
+              </div>
+            ) : null}
             <div className={styles.studentPreviewCopy}>
               <strong>{reachOutLabel(count)}</strong>
               <p className={styles.meta}>

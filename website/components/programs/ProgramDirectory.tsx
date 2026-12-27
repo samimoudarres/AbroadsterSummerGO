@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { TiltCard } from '@/components/programs/TiltCard';
 import { normalizeSchoolText } from '@/lib/programs/match';
 import type { DirectoryPayload, DirectoryProgram } from '@/lib/programs/directory';
+import { realProfilePhotoUrl } from '@/lib/programs/photo';
 import { PROSPECTIVE_REGIONS } from '@/lib/programs/regions';
 import styles from './directory.module.css';
 
@@ -22,21 +23,18 @@ function matchesQuery(program: DirectoryProgram, query: string) {
 }
 
 function AvatarStack({ program }: { program: DirectoryProgram }) {
-  if (!program.previewStudents.length) return null;
+  const photos = program.previewStudents.filter((student) => Boolean(realProfilePhotoUrl(student.avatarUrl)));
+  if (!photos.length) return null;
   return (
     <div className={styles.avatars} aria-hidden="true">
-      {program.previewStudents.map((student, index) => (
+      {photos.map((student, index) => (
         <span
-          key={`${program.id}-${student.firstName}-${index}`}
+          key={`${program.id}-${student.avatarUrl}-${index}`}
           className={styles.avatar}
           style={{ zIndex: 8 - index }}
         >
-          {student.avatarUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={student.avatarUrl} alt="" />
-          ) : (
-            <em>{student.firstName.slice(0, 1)}</em>
-          )}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={student.avatarUrl || ''} alt="" />
         </span>
       ))}
     </div>
