@@ -5,8 +5,9 @@ import { pageMetadata, type Faq } from '@/lib/seo';
 export const metadata = pageMetadata({
   title: 'How to Make Friends Studying Abroad',
   description:
-    'How to meet people and make friends during your study abroad semester: orientation, program events, clubs, housing, recurring activities, and apps like Abroadster that connect students in the same city and program.',
+    'How to make friends during your study abroad semester: orientation, program events, clubs, housing, recurring activities, and apps like Abroadster.',
   path: '/guides/how-to-make-friends-studying-abroad',
+  type: 'article',
 });
 
 const FAQS: Faq[] = [
@@ -43,6 +44,14 @@ export default function HowToMakeFriendsPage() {
       eyebrow="Abroadster Guides"
       title="How to Make Friends Studying Abroad"
       meta="Last updated December 8, 2026"
+      seo={{
+        path: '/guides/how-to-make-friends-studying-abroad',
+        dateModified: '2026-12-08',
+        breadcrumb: [
+          { name: 'Home', path: '/' },
+          { name: 'How to Make Friends Studying Abroad', path: '/guides/how-to-make-friends-studying-abroad' },
+        ],
+      }}
     >
       <p className={styles.lead}>
         The fastest way to make friends studying abroad is repeated contact
@@ -135,7 +144,10 @@ export default function HowToMakeFriendsPage() {
           <Link href="/cities/barcelona">Barcelona</Link> (14 percent),{' '}
           <Link href="/cities/madrid">Madrid</Link> (12 percent),{' '}
           <Link href="/cities/rome">Rome</Link> (7 percent), and{' '}
-          <Link href="/cities/london">London</Link> (5 percent).
+          <Link href="/cities/london">London</Link> (5 percent). If you are
+          still choosing where to go, you can also{' '}
+          <Link href="/programs">search study abroad programs</Link> by city,
+          country, and provider.
         </p>
       </section>
 
