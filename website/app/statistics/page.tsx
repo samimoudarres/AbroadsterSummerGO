@@ -1,13 +1,15 @@
 import Link from 'next/link';
 import { Article, FaqSection, articleStyles as styles } from '@/components/Article';
 import { CITIES } from '@/lib/cities';
-import { pageMetadata, type Faq } from '@/lib/seo';
+import { pageMetadata, serializeJsonLd, type Faq } from '@/lib/seo';
+import { SITE } from '@/lib/site';
 
 export const metadata = pageMetadata({
   title: 'Study Abroad Statistics: Where Students Are Going in Spring 2027',
   description:
-    'Original Abroadster data on study abroad students: about 78 percent heading abroad in Spring 2027, top host cities Florence, Barcelona, Madrid, Rome, and London by share of students, and top programs.',
+    'Original Abroadster data: about 78 percent of students heading abroad in Spring 2027, top host cities by share of students, and top programs.',
   path: '/statistics',
+  type: 'article',
 });
 
 const FAQS: Faq[] = [
@@ -56,7 +58,42 @@ export default function StatisticsPage() {
       title="Study Abroad Statistics: Where Students Are Going in Spring 2027"
       meta="Snapshot: December 2026. Percentages of students on Abroadster."
       stamp="Data · Dec 2026"
+      seo={{
+        path: '/statistics',
+        article: false,
+        breadcrumb: [
+          { name: 'Home', path: '/' },
+          { name: 'Study abroad statistics', path: '/statistics' },
+        ],
+      }}
     >
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: serializeJsonLd({
+            '@context': 'https://schema.org',
+            '@type': 'Dataset',
+            name: 'Where study abroad students are going in Spring 2027',
+            description:
+              'Percentages of students on Abroadster by study abroad host city and term, snapshot December 2026.',
+            url: `${SITE.siteUrl}/statistics`,
+            creator: {
+              '@type': 'Organization',
+              '@id': `${SITE.siteUrl}/#organization`,
+              name: SITE.name,
+              url: SITE.siteUrl,
+            },
+            publisher: {
+              '@type': 'Organization',
+              '@id': `${SITE.siteUrl}/#organization`,
+              name: SITE.name,
+              url: SITE.siteUrl,
+            },
+            temporalCoverage: '2026-12',
+            inLanguage: 'en-US',
+          }),
+        }}
+      />
       <p className={styles.lead}>
         Abroadster is a social app for students studying abroad. This page
         shares what its student community shows about where students are
@@ -117,8 +154,10 @@ export default function StatisticsPage() {
       <section className={styles.section}>
         <h2>Top programs</h2>
         <p>
-          The most common study abroad programs among Abroadster students in
-          December 2026 were Lorenzo de Medici (LdM) in Florence, CIEE in
+          You can{' '}
+          <Link href="/programs">search these and other study abroad programs</Link>{' '}
+          in the Abroadster directory. The most common programs among
+          Abroadster students in December 2026 were Lorenzo de Medici (LdM) in Florence, CIEE in
           Barcelona, Florence University of the Arts (FUA), CEA CAPA in
           Florence, and CIEE in Madrid. Florence programs take three of the
           top spots, which fits Florence being the biggest host city on the
