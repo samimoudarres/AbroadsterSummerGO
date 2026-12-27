@@ -4,7 +4,7 @@ import styles from './programs.module.css';
 export const metadata = pageMetadata({
   title: 'Study Abroad Programs',
   description:
-    'Search study abroad programs on Abroadster. See which programs have students on the app, read uploaded details, and download Abroadster to talk with students.',
+    'Search study abroad programs by city, country, and provider. See which programs have students on Abroadster and talk with them before you go.',
   path: '/programs',
 });
 
