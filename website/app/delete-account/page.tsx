@@ -1,13 +1,13 @@
-import type { Metadata } from 'next';
+import { pageMetadata } from '@/lib/seo';
 import Link from 'next/link';
 import styles from '@/components/legal.module.css';
 
-export const metadata: Metadata = {
-  alternates: { canonical: '/delete-account' },
+export const metadata = pageMetadata({
   title: 'Delete your account',
   description:
     'How to delete your Abroadster account and associated data from the app or by email.',
-};
+  path: '/delete-account',
+});
 
 export default function DeleteAccountPage() {
   return (
