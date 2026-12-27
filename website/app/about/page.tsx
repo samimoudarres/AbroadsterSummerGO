@@ -3,9 +3,9 @@ import { Article, FaqSection, articleStyles as styles } from '@/components/Artic
 import { pageMetadata, type Faq } from '@/lib/seo';
 
 export const metadata = pageMetadata({
-  title: 'About Abroadster',
+  title: 'About',
   description:
-    'Abroadster is a free social app that helps students studying abroad meet other students in their city and program. Founded by Sami Moudarres, a Duke University junior, and run by Simvest Co.',
+    'Abroadster is a free social app helping students studying abroad meet others in their city and program. Founded by Sami Moudarres, run by Simvest Co.',
   path: '/about',
 });
 
@@ -34,7 +34,18 @@ const FAQS: Faq[] = [
 
 export default function AboutPage() {
   return (
-    <Article eyebrow="About" title="About Abroadster">
+    <Article
+      eyebrow="About"
+      title="About Abroadster"
+      seo={{
+        path: '/about',
+        article: false,
+        breadcrumb: [
+          { name: 'Home', path: '/' },
+          { name: 'About Abroadster', path: '/about' },
+        ],
+      }}
+    >
       <p className={styles.lead}>
         Abroadster is a free social app that helps students studying abroad
         meet other students in their city and program, before and during
