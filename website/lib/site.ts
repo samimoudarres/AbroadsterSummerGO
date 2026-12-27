@@ -13,6 +13,10 @@ export const SITE = {
   googlePlayUrl:
     'https://play.google.com/store/apps/details?id=com.abroadster.myapp',
 
+  instagramUrl: 'https://www.instagram.com/abroadster.app/',
+
+  tiktokUrl: 'https://www.tiktok.com/@abroadsterapp',
+
   siteUrl: 'https://abroadster.org',
 
   /** App Store Connect Support URL — must be a working HTML support page. */
