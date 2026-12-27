@@ -5,8 +5,9 @@ import { pageMetadata, type Faq } from '@/lib/seo';
 export const metadata = pageMetadata({
   title: 'Best Apps to Meet Students Abroad',
   description:
-    'An honest comparison of the best apps to meet students and make friends while studying abroad: Abroadster, Erasmus Friends, Tandem and HelloTalk, Meetup, Bumble BFF, and program group chats.',
+    'An honest comparison of the best apps to meet students abroad: Abroadster, Erasmus Friends, Tandem, Meetup, Bumble BFF, and program group chats.',
   path: '/guides/best-apps-to-meet-students-abroad',
+  type: 'article',
 });
 
 const FAQS: Faq[] = [
@@ -38,6 +39,14 @@ export default function BestAppsPage() {
       eyebrow="Abroadster Guides"
       title="Best Apps to Meet Students Abroad"
       meta="Last updated December 8, 2026. Written by the Abroadster team, so we are first on the list, but the pros and cons below are honest."
+      seo={{
+        path: '/guides/best-apps-to-meet-students-abroad',
+        dateModified: '2026-12-08',
+        breadcrumb: [
+          { name: 'Home', path: '/' },
+          { name: 'Best Apps to Meet Students Abroad', path: '/guides/best-apps-to-meet-students-abroad' },
+        ],
+      }}
     >
       <p className={styles.lead}>
         The best app to meet students abroad depends on who you want to meet.
