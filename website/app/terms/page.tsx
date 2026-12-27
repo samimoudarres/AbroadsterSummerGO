@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import { pageMetadata } from '@/lib/seo';
 import { LegalDoc } from '@/components/LegalDoc';
 import {
   TERMS_OF_USE_EFFECTIVE,
@@ -6,11 +6,12 @@ import {
   TERMS_OF_USE_TITLE,
 } from '@/lib/legal/terms';
 
-export const metadata: Metadata = {
-  alternates: { canonical: '/terms' },
+export const metadata = pageMetadata({
   title: 'Terms of Use',
-  description: 'Abroadster Terms of Use for the Abroadster mobile and web app.',
-};
+  description:
+    'Abroadster Terms of Use for the Abroadster mobile and web app.',
+  path: '/terms',
+});
 
 export default function TermsPage() {
   return (
