@@ -5,8 +5,9 @@ import { pageMetadata, type Faq } from '@/lib/seo';
 export const metadata = pageMetadata({
   title: 'Meet Students Before You Go Abroad',
   description:
-    'How to meet other students before your study abroad semester starts: find your program and city cohort, join group chats, and use Abroadster to connect with students heading to the same city in Spring 2027.',
+    'How to meet other students before your study abroad semester: find your program and city cohort, join group chats, and connect before departure.',
   path: '/guides/meet-students-before-you-go-abroad',
+  type: 'article',
 });
 
 const FAQS: Faq[] = [
@@ -38,6 +39,14 @@ export default function MeetBeforeYouGoPage() {
       eyebrow="Abroadster Guides"
       title="Meet Students Before You Go Abroad"
       meta="Last updated December 8, 2026"
+      seo={{
+        path: '/guides/meet-students-before-you-go-abroad',
+        dateModified: '2026-12-08',
+        breadcrumb: [
+          { name: 'Home', path: '/' },
+          { name: 'Meet Students Before You Go Abroad', path: '/guides/meet-students-before-you-go-abroad' },
+        ],
+      }}
     >
       <p className={styles.lead}>
         You do not have to wait until orientation to meet your study abroad
