@@ -14,41 +14,6 @@
   max-width: 40rem;
 }
 
-.search {
-  width: min(100%, 520px);
-  margin: 1rem 0 1.4rem;
-  border: 1px solid rgba(23, 88, 100, 0.22);
-  border-radius: 999px;
-  padding: 0.8rem 1rem;
-  font: inherit;
-  background: #fffdf8;
-}
-
-.list {
-  display: grid;
-  gap: 0.8rem;
-}
-
-.card {
-  display: grid;
-  grid-template-columns: 72px 1fr;
-  gap: 0.8rem;
-  align-items: center;
-  background: #fffdf8;
-  border: 1px solid var(--line);
-  border-radius: 18px;
-  padding: 0.8rem;
-}
-
-.card img,
-.logo {
-  width: 72px;
-  height: 72px;
-  border-radius: 16px;
-  object-fit: cover;
-  background: #e7ddd0;
-}
-
 .boost {
   display: inline-block;
   margin-bottom: 0.2rem;
@@ -56,13 +21,6 @@
   font-size: 0.75rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-}
-
-.card h2,
-.detailTitle {
-  margin: 0;
-  color: var(--teal-deep);
-  font-size: 1.15rem;
 }
 
 .meta {
@@ -125,4 +83,95 @@
 .link {
   color: var(--teal);
   text-decoration: underline;
+}
+
+.emptyDetail {
+  color: var(--muted);
+}
+
+.avatarRow {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin: 0.6rem 0 1rem;
+}
+
+.avatarRow p {
+  margin: 0;
+}
+
+.face {
+  width: 42px;
+  height: 42px;
+  margin-left: -10px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid #fffdf8;
+  background: #d7c7b4;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-ui);
+  transition: transform 180ms ease;
+}
+
+.avatarRow .face:first-child,
+.studentRow .face {
+  margin-left: 0;
+}
+
+.avatarRow:hover .face {
+  transform: translateY(-4px) scale(1.08);
+}
+
+.face img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.studentList {
+  display: grid;
+  gap: 0.7rem;
+}
+
+.studentRow {
+  display: grid;
+  grid-template-columns: 42px 1fr auto;
+  gap: 0.7rem;
+  align-items: center;
+}
+
+.ask {
+  border: 0;
+  background: var(--teal);
+  color: #fff;
+  border-radius: 999px;
+  padding: 0.5rem 0.85rem;
+  font-family: var(--font-ui);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.appCta {
+  margin-top: 1.2rem;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: center;
+  background: var(--teal);
+  color: #fff;
+  border-radius: 22px;
+  padding: 1.1rem 1.2rem;
+}
+
+.appCta h2 {
+  margin: 0 0 0.3rem;
+  font-family: var(--font-brush);
+  font-weight: 400;
+  font-size: 1.8rem;
+}
+
+.appCta .meta {
+  color: rgba(255, 255, 255, 0.82);
 }

@@ -40,6 +40,7 @@ export function Footer() {
             <Link href="/features">How it works</Link>
             <Link href="/#about">About</Link>
             <Link href="/contact">Contact</Link>
+            <Link href="/programs">Study abroad programs</Link>
             <Link href="/for-programs">For Programs</Link>
           </div>
           <div>

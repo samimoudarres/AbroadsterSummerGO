@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { SITE } from '@/lib/site';
 import styles from './Nav.module.css';
 
@@ -14,9 +14,29 @@ const links = [
   { href: '/privacy', label: 'Privacy' },
 ];
 
+const DIRECTORY_HREF = '/programs';
+const DIRECTORY_LABEL = "I'm thinking about studying abroad";
+
 export function Nav() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  const ctaRef = useRef<HTMLAnchorElement>(null);
+
+  function magnet(event: React.PointerEvent<HTMLAnchorElement>) {
+    const node = ctaRef.current;
+    if (!node) return;
+    if (window.matchMedia('(pointer: coarse)').matches) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const rect = node.getBoundingClientRect();
+    const x = event.clientX - (rect.left + rect.width / 2);
+    const y = event.clientY - (rect.top + rect.height / 2);
+    node.style.transform = `translate(${x * 0.18}px, ${y * 0.22}px)`;
+  }
+
+  function resetMagnet() {
+    const node = ctaRef.current;
+    if (node) node.style.transform = '';
+  }
 
   return (
     <header className={styles.header}>
@@ -48,6 +68,15 @@ export function Nav() {
         </nav>
 
         <div className={styles.right}>
+          <Link
+            ref={ctaRef}
+            href={DIRECTORY_HREF}
+            className={`${styles.cta} ${pathname.startsWith('/programs') ? styles.ctaActive : ''}`}
+            onPointerMove={magnet}
+            onPointerLeave={resetMagnet}
+          >
+            {DIRECTORY_LABEL}
+          </Link>
           <a
             href={SITE.appStoreUrl}
             className={`store-badge ${styles.badgeDesk}`}
@@ -78,6 +107,13 @@ export function Nav() {
 
       {open && (
         <div id="mnav" className={styles.mobile}>
+          <Link
+            href={DIRECTORY_HREF}
+            className={styles.mcta}
+            onClick={() => setOpen(false)}
+          >
+            {DIRECTORY_LABEL}
+          </Link>
           {links.map((l) => (
             <Link
               key={l.href}
@@ -108,4 +144,3 @@ export function Nav() {
     </header>
   );
 }
-
