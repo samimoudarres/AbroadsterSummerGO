@@ -128,8 +128,6 @@
   cursor: pointer;
 }
 
-.filterToggle,
-.sort select,
 .more,
 .reset,
 .empty button {
@@ -143,25 +141,11 @@
   cursor: pointer;
 }
 
-.filterToggle {
-  display: none;
-}
-
-.sort {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  font-family: var(--font-ui);
-  font-size: 0.9rem;
-}
-
 .chips {
   display: flex;
   flex-wrap: wrap;
   gap: 0.45rem;
   padding: 0.85rem 0 0.15rem;
-  max-height: 10.5rem;
-  overflow: auto;
 }
 
 .chip {
@@ -330,30 +314,6 @@
   margin-top: 1.4rem;
 }
 
-.drawerBack {
-  position: fixed;
-  inset: 0;
-  z-index: 70;
-  background: rgba(15, 63, 72, 0.4);
-}
-
-.drawer {
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: min(360px, 92vw);
-  height: 100%;
-  background: #fffdf8;
-  padding: 1.2rem;
-  animation: slide 240ms ease;
-}
-
-.drawerHead {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
 @keyframes rise {
   from { opacity: 0; transform: translateY(12px); }
   to { opacity: 1; transform: none; }
@@ -368,11 +328,6 @@
 @keyframes shimmer {
   from { background-position: 100% 0; }
   to { background-position: -100% 0; }
-}
-
-@keyframes slide {
-  from { transform: translateX(24px); opacity: 0.4; }
-  to { transform: none; opacity: 1; }
 }
 
 @media (min-width: 900px) {
@@ -402,18 +357,11 @@
   }
 }
 
-@media (max-width: 720px) {
-  .filterToggle {
-    display: inline-flex;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .title span,
   .card,
   .count,
   .skeleton,
-  .drawer,
   .searchClearing {
     animation: none;
     transition: none;

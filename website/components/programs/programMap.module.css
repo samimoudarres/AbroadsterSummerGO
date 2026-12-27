@@ -4,6 +4,7 @@
   z-index: 1;
   width: 100%;
   height: 100%;
+  cursor: default;
 }
 
 .map:global(.maplibregl-map) {
@@ -13,8 +14,11 @@
   height: 100%;
 }
 
-.map :global(.maplibregl-canvas) {
+.map :global(.maplibregl-canvas),
+.map :global(.maplibregl-canvas-container),
+.map :global(.maplibregl-canvas-container.maplibregl-interactive) {
   outline: none;
+  cursor: default;
 }
 
 .map :global(.maplibregl-ctrl-bottom-right) {
@@ -22,16 +26,13 @@
   bottom: 0.7rem;
 }
 
-.map :global(.maplibregl-ctrl-group) {
-  border: 0;
-  border-radius: 14px;
-  overflow: hidden;
-  box-shadow: 0 10px 24px rgba(15, 63, 72, 0.16);
-}
-
 .map :global(.maplibregl-ctrl-attrib) {
   background: rgba(255, 253, 248, 0.82);
   font-family: var(--font-ui);
+}
+
+.map :global(.maplibregl-cooperative-gesture-screen) {
+  display: none !important;
 }
 
 .plane {
@@ -39,21 +40,34 @@
   top: 0;
   left: 0;
   z-index: 2;
-  width: 72px;
-  height: 72px;
-  margin: -36px 0 0 -36px;
+  width: 78px;
+  height: 48px;
+  margin: -24px 0 0 -39px;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 220ms ease;
+  transition: opacity 180ms ease;
   will-change: transform, opacity;
-  filter: drop-shadow(0 10px 12px rgba(15, 63, 72, 0.22));
+}
+
+.planeShadow {
+  position: absolute;
+  left: 14px;
+  right: 10px;
+  bottom: 2px;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(15, 63, 72, 0.18);
+  filter: blur(5px);
+  transform: translateY(10px) scaleX(0.92);
 }
 
 .planeBody {
+  position: relative;
   width: 100%;
   height: 100%;
   transform-style: preserve-3d;
-  perspective: 240px;
+  perspective: 280px;
+  filter: drop-shadow(0 8px 10px rgba(15, 63, 72, 0.2));
 }
 
 .planeSvg {
@@ -79,34 +93,28 @@
 
 .pinRing {
   position: relative;
-  width: 28px;
-  height: 28px;
+  width: 36px;
+  height: 36px;
   border-radius: 999px;
   border: 2px solid #fff;
   overflow: hidden;
   display: grid;
   place-items: center;
+  background: #fffdf8;
   box-shadow:
-    0 0 0 3px rgba(23, 88, 100, 0.18),
+    0 0 0 3px rgba(23, 88, 100, 0.2),
     0 8px 16px rgba(15, 63, 72, 0.22);
 }
 
-.pinLetter {
-  color: #fff;
-  font-size: 11px;
-  font-weight: 800;
-}
-
 .pinLogo {
-  position: absolute;
-  inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
+  background: #fffdf8;
 }
 
 .pinLabel {
-  max-width: 92px;
+  max-width: 108px;
   padding: 0.08rem 0.32rem;
   border-radius: 999px;
   background: rgba(255, 253, 248, 0.92);
@@ -130,29 +138,40 @@
 }
 
 .cluster {
-  min-width: 46px;
-  height: 46px;
-  padding: 0.2rem 0.45rem;
+  position: relative;
+  width: 54px;
+  height: 54px;
   border-radius: 999px;
-  background: #175864;
-  color: #fffdf8;
-  display: grid;
-  place-items: center;
+  background: transparent;
+  box-shadow: none;
+}
+
+.clusterSolo {
+  width: 40px;
+  height: 40px;
+  overflow: hidden;
+  border: 2px solid #fff;
+  background: #fffdf8;
   box-shadow:
-    0 0 0 4px rgba(23, 88, 100, 0.16),
-    0 10px 18px rgba(15, 63, 72, 0.24);
+    0 0 0 3px rgba(23, 88, 100, 0.2),
+    0 8px 16px rgba(15, 63, 72, 0.22);
 }
 
-.cluster strong {
-  font-size: 0.92rem;
-  line-height: 1;
+.clusterFace {
+  position: absolute;
+  overflow: hidden;
+  border-radius: 999px;
+  border: 2px solid #fff;
+  background: #fffdf8;
+  box-shadow: 0 4px 10px rgba(15, 63, 72, 0.2);
 }
 
-.cluster span {
-  font-size: 0.58rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  opacity: 0.86;
+.clusterFace img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  background: #fffdf8;
 }
 
 @media (prefers-reduced-motion: reduce) {

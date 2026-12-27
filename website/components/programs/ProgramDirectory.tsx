@@ -7,6 +7,7 @@ import { CursorPlane } from '@/components/programs/CursorPlane';
 import { TiltCard } from '@/components/programs/TiltCard';
 import { normalizeSchoolText } from '@/lib/programs/match';
 import type { DirectoryPayload, DirectoryProgram } from '@/lib/programs/directory';
+import { sameCity, topCities, topCountries } from '@/lib/programs/directoryFilters';
 import { realProfilePhotoUrl } from '@/lib/programs/photo';
 import { PROSPECTIVE_REGIONS } from '@/lib/programs/regions';
 import styles from './directory.module.css';
@@ -17,8 +18,6 @@ const ProgramMapHero = dynamic(
 );
 
 const PAGE_SIZE = 24;
-
-type SortKey = 'students' | 'name' | 'updated';
 
 function matchesQuery(program: DirectoryProgram, query: string) {
   const needle = normalizeSchoolText(query);
@@ -56,12 +55,7 @@ export function ProgramDirectory() {
   const [region, setRegion] = useState<string | null>(null);
   const [country, setCountry] = useState<string | null>(null);
   const [city, setCity] = useState<string | null>(null);
-  const [studentsOnly, setStudentsOnly] = useState(false);
-  const [helpersOnly, setHelpersOnly] = useState(false);
-  const [infoOnly, setInfoOnly] = useState(false);
-  const [sort, setSort] = useState<SortKey>('students');
   const [visible, setVisible] = useState(PAGE_SIZE);
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const stageRef = useRef<HTMLElement>(null);
 
@@ -86,52 +80,41 @@ export function ProgramDirectory() {
 
   const programs = useMemo(() => payload?.programs ?? [], [payload]);
 
-  const countryOptions = useMemo(() => {
-    const source = region
-      ? programs.filter((program) => program.region === region)
-      : programs;
-    return [...new Set(source.map((program) => program.country).filter(Boolean))].sort((a, b) =>
-      a.localeCompare(b),
-    );
-  }, [programs, region]);
+  const countryOptions = useMemo(() => topCountries(programs, region, 10), [programs, region]);
 
   const cityOptions = useMemo(() => {
     if (!country) return [];
-    return [
-      ...new Set(
-        programs
-          .filter((program) => program.country === country)
-          .map((program) => program.city)
-          .filter(Boolean),
-      ),
-    ].sort((a, b) => a.localeCompare(b));
+    return topCities(programs, country, 7);
   }, [programs, country]);
+
+  const mapPrograms = useMemo(() => {
+    return programs.filter((program) => {
+      if (region && program.region !== region) return false;
+      if (country && program.country !== country) return false;
+      if (city && !sameCity(program.city, city)) return false;
+      return true;
+    });
+  }, [programs, region, country, city]);
 
   const filtered = useMemo(() => {
     const rows = programs.filter((program) => {
       if (!matchesQuery(program, query)) return false;
       if (region && program.region !== region) return false;
       if (country && program.country !== country) return false;
-      if (city && program.city !== city) return false;
-      if (studentsOnly && program.studentCount < 1) return false;
-      if (helpersOnly && program.helperCount < 1) return false;
-      if (infoOnly && !program.hasInfo) return false;
+      if (city && !sameCity(program.city, city)) return false;
       return true;
     });
 
-    rows.sort((a, b) => {
-      if (sort === 'name') return a.name.localeCompare(b.name);
-      if (sort === 'updated') {
-        return String(b.publishedAt || '').localeCompare(String(a.publishedAt || '')) || b.studentCount - a.studentCount;
-      }
-      return b.studentCount - a.studentCount || Number(b.boosted) - Number(a.boosted) || a.name.localeCompare(b.name);
-    });
+    rows.sort(
+      (a, b) =>
+        b.studentCount - a.studentCount || Number(b.boosted) - Number(a.boosted) || a.name.localeCompare(b.name),
+    );
     return rows;
-  }, [programs, query, region, country, city, studentsOnly, helpersOnly, infoOnly, sort]);
+  }, [programs, query, region, country, city]);
 
   useEffect(() => {
     setVisible(PAGE_SIZE);
-  }, [query, region, country, city, studentsOnly, helpersOnly, infoOnly, sort]);
+  }, [query, region, country, city]);
 
   function clearSearch() {
     if (!query) return;
@@ -148,10 +131,6 @@ export function ProgramDirectory() {
     setRegion(null);
     setCountry(null);
     setCity(null);
-    setStudentsOnly(false);
-    setHelpersOnly(false);
-    setInfoOnly(false);
-    setSort('students');
   }
 
   const shown = filtered.slice(0, visible);
@@ -160,7 +139,7 @@ export function ProgramDirectory() {
   return (
     <div className={styles.page}>
       <section ref={stageRef} className={styles.stage}>
-        <ProgramMapHero programs={filtered} region={region} country={country} city={city} />
+        <ProgramMapHero programs={mapPrograms} region={region} country={country} city={city} />
         <CursorPlane stageRef={stageRef} />
         <div className={styles.stageInner}>
       <div className={styles.stageCopy}>
@@ -194,21 +173,6 @@ export function ProgramDirectory() {
             </button>
           ) : null}
         </div>
-        <button
-          type="button"
-          className={styles.filterToggle}
-          onClick={() => setFiltersOpen(true)}
-        >
-          Filters
-        </button>
-        <label className={styles.sort}>
-          <span>Sort</span>
-          <select value={sort} onChange={(event) => setSort(event.target.value as SortKey)}>
-            <option value="students">Most students on Abroadster</option>
-            <option value="name">Name A to Z</option>
-            <option value="updated">Recently updated listings</option>
-          </select>
-        </label>
       </section>
 
       <section className={styles.chips} aria-label="Quick filters">
@@ -226,32 +190,11 @@ export function ProgramDirectory() {
             {item}
           </button>
         ))}
-        <button
-          type="button"
-          className={`${styles.chip} ${studentsOnly ? styles.chipOn : ''}`}
-          onClick={() => setStudentsOnly((value) => !value)}
-        >
-          Students on Abroadster
-        </button>
-        <button
-          type="button"
-          className={`${styles.chip} ${helpersOnly ? styles.chipOn : ''}`}
-          onClick={() => setHelpersOnly((value) => !value)}
-        >
-          Students you can ask
-        </button>
-        <button
-          type="button"
-          className={`${styles.chip} ${infoOnly ? styles.chipOn : ''}`}
-          onClick={() => setInfoOnly((value) => !value)}
-        >
-          Program info uploaded
-        </button>
       </section>
 
       {countryOptions.length ? (
         <section className={styles.chips} aria-label="Countries">
-          {(region ? countryOptions : countryOptions.slice(0, 18)).map((item) => (
+          {countryOptions.map((item) => (
             <button
               key={item}
               type="button"
@@ -290,7 +233,7 @@ export function ProgramDirectory() {
             ? 'Loading programs'
             : `${filtered.length} program${filtered.length === 1 ? '' : 's'}`}
         </p>
-        {(query || region || country || city || studentsOnly || helpersOnly || infoOnly) && (
+        {(query || region || country || city) && (
           <button type="button" className={styles.reset} onClick={resetFilters}>
             Clear filters
           </button>
@@ -364,42 +307,6 @@ export function ProgramDirectory() {
         </div>
       ) : null}
 
-      {filtersOpen ? (
-        <div className={styles.drawerBack} onClick={() => setFiltersOpen(false)}>
-          <aside
-            className={styles.drawer}
-            onClick={(event) => event.stopPropagation()}
-            aria-label="Program filters"
-          >
-            <div className={styles.drawerHead}>
-              <h2>Filters</h2>
-              <button type="button" onClick={() => setFiltersOpen(false)}>
-                Close
-              </button>
-            </div>
-            <p>Region</p>
-            <div className={styles.chips}>
-              {PROSPECTIVE_REGIONS.map((item) => (
-                <button
-                  key={item}
-                  type="button"
-                  className={`${styles.chip} ${region === item ? styles.chipOn : ''}`}
-                  onClick={() => {
-                    setRegion(region === item ? null : item);
-                    setCountry(null);
-                    setCity(null);
-                  }}
-                >
-                  {item}
-                </button>
-              ))}
-            </div>
-            <button type="button" className={styles.more} onClick={() => setFiltersOpen(false)}>
-              See {filtered.length} programs
-            </button>
-          </aside>
-        </div>
-      ) : null}
     </div>
   );
 }

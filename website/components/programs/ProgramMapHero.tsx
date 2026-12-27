@@ -3,15 +3,15 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef } from 'react';
 import {
-  Map,
+  Map as MapLibreMap,
   Marker,
-  NavigationControl,
   setWorkerUrl,
   type GeoJSONSource,
-  type Map as MapLibreMap,
+  type Map as MapLibreMapInstance,
 } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { DirectoryProgram } from '@/lib/programs/directory';
+import { mapLogoUrl } from '@/lib/programs/directoryFilters';
 import {
   boundsForPrograms,
   cityHeatPoints,
@@ -23,11 +23,20 @@ import {
 import styles from './programMap.module.css';
 
 const EUROPE_BOUNDS: [[number, number], [number, number]] = [
-  [-12.8, 35.4],
-  [31.8, 61.6],
+  [-16.8, 35.8],
+  [20.4, 59.6],
 ];
 
 const MAP_STYLE = 'https://tiles.openfreemap.org/styles/positron';
+const CLUSTER_SIZE = 54;
+const PIN_SIZE = 36;
+
+type LogoStatus = 'loading' | 'ok' | 'fail';
+
+type MarkerRecord = {
+  marker: Marker;
+  faceKey: string;
+};
 
 type Props = {
   programs: DirectoryProgram[];
@@ -35,6 +44,11 @@ type Props = {
   country: string | null;
   city: string | null;
 };
+
+const logoStatus = new Map<string, LogoStatus>();
+const logoWaiters = new Map<string, Array<() => void>>();
+let logoActive = 0;
+const logoQueue: string[] = [];
 
 function prefersReducedMotion() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -46,7 +60,12 @@ function cameraPadding(focused: boolean) {
     return { top: 28, bottom: 36, left: 20, right: 20 };
   }
   if (!focused) {
-    return { top: 36, bottom: 36, left: 36, right: 36 };
+    return {
+      top: 32,
+      bottom: 32,
+      left: Math.round(width * 0.4),
+      right: 28,
+    };
   }
   return {
     top: 28,
@@ -57,12 +76,12 @@ function cameraPadding(focused: boolean) {
 }
 
 function flyToBounds(
-  map: MapLibreMap,
+  map: MapLibreMapInstance,
   bounds: [[number, number], [number, number]],
   focused: boolean,
   maxZoom: number,
 ) {
-  const duration = prefersReducedMotion() ? 0 : 1500;
+  const duration = prefersReducedMotion() ? 0 : 1100;
   const camera = map.cameraForBounds(bounds, {
     padding: window.innerWidth < 900 ? 28 : 42,
     maxZoom,
@@ -101,7 +120,95 @@ function heatGeoJson(programs: MapProgramPin[]) {
   };
 }
 
-function buildProgramMarker(program: MapProgramPin) {
+function stackFacePositions(count: number, size: number) {
+  if (count <= 1) return [{ left: 0, top: 0, size }];
+  if (count === 2) {
+    return [
+      { left: size * 0.08, top: size * 0.18, size: size * 0.52 },
+      { left: size * 0.42, top: size * 0.28, size: size * 0.46 },
+    ];
+  }
+  if (count === 3) {
+    return [
+      { left: size * 0.14, top: size * 0.1, size: size * 0.47 },
+      { left: size * 0.49, top: size * 0.4, size: size * 0.38 },
+      { left: size * 0.2, top: size * 0.56, size: size * 0.33 },
+    ];
+  }
+  return [
+    { left: size * 0.06, top: size * 0.12, size: size * 0.42 },
+    { left: size * 0.52, top: size * 0.08, size: size * 0.29 },
+    { left: size * 0.52, top: size * 0.42, size: size * 0.38 },
+    { left: size * 0.18, top: size * 0.58, size: size * 0.31 },
+  ];
+}
+
+function pumpLogoQueue() {
+  while (logoActive < 8 && logoQueue.length) {
+    const url = logoQueue.shift();
+    if (!url || logoStatus.get(url) !== 'loading') continue;
+    logoActive += 1;
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      const ok = img.naturalWidth >= 8 && img.naturalHeight >= 8;
+      logoStatus.set(url, ok ? 'ok' : 'fail');
+      logoActive -= 1;
+      const waiters = logoWaiters.get(url) || [];
+      logoWaiters.delete(url);
+      for (const waiter of waiters) waiter();
+      pumpLogoQueue();
+    };
+    img.onerror = () => {
+      logoStatus.set(url, 'fail');
+      logoActive -= 1;
+      const waiters = logoWaiters.get(url) || [];
+      logoWaiters.delete(url);
+      for (const waiter of waiters) waiter();
+      pumpLogoQueue();
+    };
+    img.src = url;
+  }
+}
+
+function preloadLogo(url: string, onDone: () => void) {
+  const status = logoStatus.get(url);
+  if (status === 'ok' || status === 'fail') {
+    onDone();
+    return;
+  }
+  const waiters = logoWaiters.get(url) || [];
+  waiters.push(onDone);
+  logoWaiters.set(url, waiters);
+  if (status === 'loading') return;
+  logoStatus.set(url, 'loading');
+  logoQueue.push(url);
+  pumpLogoQueue();
+}
+
+function loadedLogo(program: DirectoryProgram) {
+  const url = mapLogoUrl(program.logoUrl);
+  if (!url) return null;
+  return logoStatus.get(url) === 'ok' ? url : null;
+}
+
+function clusterFaces(cluster: ProgramCluster) {
+  const ranked = [...cluster.members].sort(
+    (a, b) => b.studentCount - a.studentCount || a.name.localeCompare(b.name),
+  );
+  const faces: { url: string; name: string }[] = [];
+  const seen = new Set<string>();
+  for (const member of ranked) {
+    const url = loadedLogo(member);
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    faces.push({ url, name: member.shortName || member.name });
+    if (faces.length >= 4) break;
+  }
+  return faces;
+}
+
+function buildLogoPin(program: MapProgramPin, logoUrl: string) {
   const wrap = document.createElement('button');
   wrap.type = 'button';
   wrap.className = styles.pin;
@@ -109,21 +216,15 @@ function buildProgramMarker(program: MapProgramPin) {
 
   const ring = document.createElement('span');
   ring.className = styles.pinRing;
-  ring.style.background = program.accent || '#175864';
+  ring.style.width = `${PIN_SIZE}px`;
+  ring.style.height = `${PIN_SIZE}px`;
 
-  const letter = document.createElement('span');
-  letter.className = styles.pinLetter;
-  letter.textContent = (program.shortName || program.name || '?').trim().charAt(0).toUpperCase();
-  ring.appendChild(letter);
-
-  if (program.logoUrl) {
-    const img = document.createElement('img');
-    img.src = program.logoUrl;
-    img.alt = '';
-    img.className = styles.pinLogo;
-    img.onerror = () => img.remove();
-    ring.appendChild(img);
-  }
+  const img = document.createElement('img');
+  img.src = logoUrl;
+  img.alt = '';
+  img.className = styles.pinLogo;
+  img.decoding = 'async';
+  ring.appendChild(img);
 
   const label = document.createElement('span');
   label.className = styles.pinLabel;
@@ -134,7 +235,7 @@ function buildProgramMarker(program: MapProgramPin) {
   return wrap;
 }
 
-function buildClusterMarker(cluster: ProgramCluster) {
+function buildLogoCluster(cluster: ProgramCluster, faces: { url: string; name: string }[]) {
   const wrap = document.createElement('button');
   wrap.type = 'button';
   wrap.className = styles.cluster;
@@ -142,20 +243,52 @@ function buildClusterMarker(cluster: ProgramCluster) {
     'aria-label',
     `${cluster.members.length} programs, ${cluster.studentCount} student${cluster.studentCount === 1 ? '' : 's'}`,
   );
-  wrap.innerHTML = `<strong>${cluster.members.length}</strong><span>programs</span>`;
+
+  if (faces.length <= 1) {
+    wrap.classList.add(styles.clusterSolo);
+    const img = document.createElement('img');
+    img.src = faces[0].url;
+    img.alt = '';
+    img.className = styles.pinLogo;
+    img.decoding = 'async';
+    wrap.appendChild(img);
+    return wrap;
+  }
+
+  wrap.style.width = `${CLUSTER_SIZE}px`;
+  wrap.style.height = `${CLUSTER_SIZE}px`;
+  const positions = stackFacePositions(faces.length, CLUSTER_SIZE);
+  faces.forEach((face, index) => {
+    const pos = positions[index] || positions[0];
+    const chip = document.createElement('span');
+    chip.className = styles.clusterFace;
+    chip.style.left = `${pos.left}px`;
+    chip.style.top = `${pos.top}px`;
+    chip.style.width = `${pos.size}px`;
+    chip.style.height = `${pos.size}px`;
+    chip.style.zIndex = String(faces.length - index);
+    const img = document.createElement('img');
+    img.src = face.url;
+    img.alt = '';
+    img.decoding = 'async';
+    chip.appendChild(img);
+    wrap.appendChild(chip);
+  });
   return wrap;
 }
 
 export function ProgramMapHero({ programs, region, country, city }: Props) {
   const router = useRouter();
   const containerRef = useRef<HTMLDivElement>(null);
-  const mapRef = useRef<MapLibreMap | null>(null);
-  const markersRef = useRef<Marker[]>([]);
+  const mapRef = useRef<MapLibreMapInstance | null>(null);
+  const markersRef = useRef(new Map<string, MarkerRecord>());
   const programsRef = useRef(programs);
   const focusRef = useRef({ region, country, city });
   const readyRef = useRef(false);
+  const renderQueuedRef = useRef(false);
   const renderOverlaysRef = useRef<() => void>(() => {});
   const flyToFocusRef = useRef<() => void>(() => {});
+  const scheduleRenderRef = useRef<() => void>(() => {});
 
   programsRef.current = programs;
   focusRef.current = { region, country, city };
@@ -166,23 +299,54 @@ export function ProgramMapHero({ programs, region, country, city }: Props) {
 
     setWorkerUrl('/maplibre-gl-worker.mjs');
 
-    const map = new Map({
+    const map = new MapLibreMap({
       container,
       style: MAP_STYLE,
       bounds: EUROPE_BOUNDS,
       fitBoundsOptions: { padding: cameraPadding(false), duration: 0 },
       attributionControl: { compact: true },
-      cooperativeGestures: true,
+      dragPan: false,
+      scrollZoom: false,
+      boxZoom: false,
+      doubleClickZoom: false,
+      keyboard: false,
       dragRotate: false,
       pitchWithRotate: false,
+      touchZoomRotate: false,
+      touchPitch: false,
       maxPitch: 0,
+      cooperativeGestures: false,
     });
-    map.addControl(new NavigationControl({ showCompass: false }), 'bottom-right');
+    map.scrollZoom.disable();
+    map.boxZoom.disable();
+    map.doubleClickZoom.disable();
+    map.keyboard.disable();
+    map.dragPan.disable();
+    map.dragRotate.disable();
+    map.touchZoomRotate.disable();
     mapRef.current = map;
 
     const clearMarkers = () => {
-      for (const marker of markersRef.current) marker.remove();
-      markersRef.current = [];
+      for (const record of markersRef.current.values()) record.marker.remove();
+      markersRef.current.clear();
+    };
+
+    const upsertMarker = (
+      id: string,
+      faceKey: string,
+      lng: number,
+      lat: number,
+      anchor: 'center' | 'bottom',
+      build: () => HTMLElement,
+    ) => {
+      const existing = markersRef.current.get(id);
+      if (existing && existing.faceKey === faceKey) {
+        existing.marker.setLngLat([lng, lat]);
+        return;
+      }
+      existing?.marker.remove();
+      const marker = new Marker({ element: build(), anchor }).setLngLat([lng, lat]).addTo(map);
+      markersRef.current.set(id, { marker, faceKey });
     };
 
     const renderOverlays = () => {
@@ -190,51 +354,78 @@ export function ProgramMapHero({ programs, region, country, city }: Props) {
       container.dataset.zoom = map.getZoom() < 8.2 ? 'far' : 'near';
       const focus = focusRef.current;
       const focused = Boolean(focus.region || focus.country || focus.city);
-      const pins = focused ? programsWithCoords(programsRef.current) : [];
+      const coordPins = focused ? programsWithCoords(programsRef.current) : [];
+      const pins = coordPins.filter((program) => Boolean(loadedLogo(program)));
       const source = map.getSource('student-heat') as GeoJSONSource | undefined;
-      if (source) source.setData(heatGeoJson(pins));
-      const heatOn = focused && pins.length ? 'visible' : 'none';
+      if (source) source.setData(heatGeoJson(coordPins));
+      const heatOn = focused && coordPins.length ? 'visible' : 'none';
       if (map.getLayer('student-heat')) map.setLayoutProperty('student-heat', 'visibility', heatOn);
       if (map.getLayer('student-glow')) map.setLayoutProperty('student-glow', 'visibility', heatOn);
 
-      clearMarkers();
-      if (!focused || !pins.length) return;
+      if (!focused || !pins.length) {
+        clearMarkers();
+        return;
+      }
 
+      const keep = new Set<string>();
       const clusters = clusterPrograms(pins, map.getZoom());
       for (const cluster of clusters) {
+        const faces = clusterFaces(cluster);
+        if (!faces.length) continue;
+
         if (cluster.members.length === 1) {
           const program = cluster.members[0];
-          const el = buildProgramMarker(program);
-          el.addEventListener('click', (event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            router.push(`/programs/${program.slug}`);
+          const logoUrl = faces[0].url;
+          const id = `program:${program.id}`;
+          keep.add(id);
+          upsertMarker(id, logoUrl, program.longitude, program.latitude, 'bottom', () => {
+            const el = buildLogoPin(program, logoUrl);
+            el.addEventListener('click', (event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              router.push(`/programs/${program.slug}`);
+            });
+            return el;
           });
-          markersRef.current.push(
-            new Marker({ element: el, anchor: 'bottom' })
-              .setLngLat([program.longitude, program.latitude])
-              .addTo(map),
-          );
           continue;
         }
 
-        const el = buildClusterMarker(cluster);
-        el.addEventListener('click', (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          map.easeTo({
-            center: [cluster.longitude, cluster.latitude],
-            zoom: Math.min(Math.max(map.getZoom() + 2.2, 11.6), 13.8),
-            duration: prefersReducedMotion() ? 0 : 780,
-            essential: true,
+        const id = `cluster:${cluster.members
+          .map((member) => member.id)
+          .sort()
+          .join('+')}`;
+        const faceKey = faces.map((face) => face.url).join('|');
+        keep.add(id);
+        upsertMarker(id, faceKey, cluster.longitude, cluster.latitude, 'center', () => {
+          const el = buildLogoCluster(cluster, faces);
+          el.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            map.easeTo({
+              center: [cluster.longitude, cluster.latitude],
+              zoom: Math.min(Math.max(map.getZoom() + 2.2, 11.6), 13.8),
+              duration: prefersReducedMotion() ? 0 : 720,
+              essential: true,
+            });
           });
+          return el;
         });
-        markersRef.current.push(
-          new Marker({ element: el, anchor: 'center' })
-            .setLngLat([cluster.longitude, cluster.latitude])
-            .addTo(map),
-        );
       }
+
+      for (const [id, record] of markersRef.current) {
+        if (keep.has(id)) continue;
+        record.marker.remove();
+        markersRef.current.delete(id);
+      }
+    };
+
+    const scheduleRender = () => {
+      if (renderQueuedRef.current) return;
+      renderQueuedRef.current = true;
+      window.requestAnimationFrame(() => {
+        renderQueuedRef.current = false;
+        renderOverlays();
+      });
     };
 
     const flyToFocus = () => {
@@ -242,22 +433,22 @@ export function ProgramMapHero({ programs, region, country, city }: Props) {
       const focus = focusRef.current;
       const focused = Boolean(focus.region || focus.country || focus.city);
       const pins = programsWithCoords(programsRef.current);
-      const duration = prefersReducedMotion() ? 0 : 1500;
+      const duration = prefersReducedMotion() ? 0 : 1100;
       const padding = cameraPadding(focused);
 
       if (!focused) {
-        map.fitBounds(EUROPE_BOUNDS, { padding, duration, essential: true, maxZoom: 4.6 });
-        renderOverlays();
+        map.fitBounds(EUROPE_BOUNDS, { padding, duration, essential: true, maxZoom: 4.55 });
+        scheduleRender();
         return;
       }
 
       const bounds = boundsForPrograms(pins);
       if (!bounds) {
-        renderOverlays();
+        scheduleRender();
         return;
       }
       flyToBounds(map, bounds, true, focus.city ? 12.4 : focus.country ? 7.2 : 5.4);
-      renderOverlays();
+      scheduleRender();
     };
 
     map.on('load', () => {
@@ -311,9 +502,9 @@ export function ProgramMapHero({ programs, region, country, city }: Props) {
 
     renderOverlaysRef.current = renderOverlays;
     flyToFocusRef.current = flyToFocus;
+    scheduleRenderRef.current = scheduleRender;
 
-    map.on('moveend', renderOverlays);
-    map.on('zoomend', renderOverlays);
+    map.on('moveend', scheduleRender);
 
     const resize = () => map.resize();
     window.addEventListener('resize', resize);
@@ -334,8 +525,28 @@ export function ProgramMapHero({ programs, region, country, city }: Props) {
   }, [region, country, city, pinsReady]);
 
   useEffect(() => {
-    renderOverlaysRef.current();
+    const focused = Boolean(region || country || city);
+    if (!focused) {
+      scheduleRenderRef.current();
+      return;
+    }
+    const urls = [
+      ...new Set(
+        programsWithCoords(programs)
+          .map((program) => mapLogoUrl(program.logoUrl))
+          .filter((url): url is string => Boolean(url)),
+      ),
+    ];
+    const done = () => {
+      scheduleRenderRef.current();
+    };
+    if (!urls.length) {
+      scheduleRenderRef.current();
+      return;
+    }
+    for (const url of urls) preloadLogo(url, done);
+    scheduleRenderRef.current();
   }, [programs, region, country, city]);
 
-  return <div ref={containerRef} className={styles.map} role="application" aria-label="Study abroad program map" />;
+  return <div ref={containerRef} className={styles.map} aria-label="Study abroad program map" />;
 }
