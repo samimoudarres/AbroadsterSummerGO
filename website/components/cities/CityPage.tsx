@@ -1,12 +1,14 @@
 import Link from 'next/link';
 import { Article, FaqSection, articleStyles as styles } from '@/components/Article';
 import { CITIES, type City } from '@/lib/cities';
-import { pageMetadata, type Faq } from '@/lib/seo';
+import { pageMetadata, serializeJsonLd, type Faq } from '@/lib/seo';
+import { SITE } from '@/lib/site';
 
 export function cityMetadata(city: City) {
   return pageMetadata({
-    title: `Meet Students Studying Abroad in ${city.name}`,
-    description: `Meet students studying abroad in ${city.name}, ${city.country}. ${city.name} is home to about ${Math.round(city.share)} percent of Abroadster students. Join the ${city.name} city chat, find your program cohort, and make friends before Spring 2027.`,
+    title: `Study Abroad in ${city.name}: Meet Students and Programs`,
+    type: 'article',
+    description: `Meet students studying abroad in ${city.name}, ${city.country}, home to about ${Math.round(city.share)} percent of Abroadster students. Join the city chat and find your cohort.`,
     path: `/cities/${city.slug}`,
   });
 }
@@ -33,6 +35,14 @@ export function CityPage({ city }: { city: City }) {
       title={`Meet Students Studying Abroad in ${city.name}`}
       meta="Last updated December 8, 2026"
       stamp={`${city.name} · ${city.country}`}
+      seo={{
+        path: `/cities/${city.slug}`,
+        dateModified: '2026-12-08',
+        breadcrumb: [
+          { name: 'Home', path: '/' },
+          { name: `Study abroad in ${city.name}`, path: `/cities/${city.slug}` },
+        ],
+      }}
     >
       <p className={styles.lead}>
         {city.name} is one of the biggest study abroad communities on
@@ -55,14 +65,23 @@ export function CityPage({ city }: { city: City }) {
             </ul>
             <p>
               Your program cohort is the easiest first circle, and the
-              city-wide community is how you meet students beyond it.
+              city-wide community is how you meet students beyond it. You can
+              also{' '}
+              <Link href="/programs">
+                search study abroad programs in {city.name} and beyond
+              </Link>{' '}
+              in the Abroadster directory.
             </p>
           </>
         ) : (
           <p>
             Students land at different universities and programs across the
             city, so a city-wide community is how you meet people beyond
-            your own cohort.
+            your own cohort. You can also{' '}
+            <Link href="/programs">
+              search study abroad programs in {city.name} and beyond
+            </Link>{' '}
+            in the Abroadster directory.
           </p>
         )}
       </section>
@@ -105,6 +124,22 @@ export function CityPage({ city }: { city: City }) {
 
       <section className={styles.section}>
         <h2>Other top study abroad cities</h2>
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: serializeJsonLd({
+              '@context': 'https://schema.org',
+              '@type': 'ItemList',
+              name: 'Other top study abroad cities',
+              itemListElement: CITIES.filter((c) => c.slug !== city.slug).map((c, index) => ({
+                '@type': 'ListItem',
+                position: index + 1,
+                name: `Study abroad in ${c.name}, ${c.country}`,
+                url: `${SITE.siteUrl}/cities/${c.slug}`,
+              })),
+            }),
+          }}
+        />
         <div className={styles.cityGrid}>
           {CITIES.filter((c) => c.slug !== city.slug).map((c) => (
             <Link key={c.slug} href={`/cities/${c.slug}`} className={styles.cityCard}>
