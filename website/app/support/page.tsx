@@ -1,16 +1,15 @@
-import type { Metadata } from 'next';
+import { pageMetadata } from '@/lib/seo';
 import Link from 'next/link';
 import { ContactForm } from '@/components/ContactForm';
 import { Reveal } from '@/components/Reveal';
 import { SITE } from '@/lib/site';
 import styles from '../contact/contact.module.css';
 
-export const metadata: Metadata = {
-  alternates: { canonical: '/support' },
+export const metadata = pageMetadata({
   title: 'Support',
-  description:
-    'Get help with Abroadster: account support, delete account, privacy, and contact the team.',
-};
+  description: 'Get help with Abroadster: account support, delete account, privacy, and contact the team.',
+  path: '/support',
+});
 
 export default function SupportPage() {
   return (
