@@ -1,4 +1,5 @@
 import { getSupabaseAdmin } from '@/lib/admin/supabaseAdmin';
+import { evaluateProgramIndexation } from './indexation';
 import { sanitizeDraft, websiteFromDomains } from './sanitize';
 import {
   emptyProgramDraft,
@@ -23,7 +24,7 @@ type ProgramRow = {
 export function mapIdentity(row: ProgramRow, officialWebsite?: string | null): ProgramIdentity {
   return {
     id: String(row.id),
-    slug: String(row.slug || row.id),
+    slug: String(row.slug || row.id).trim(),
     name: String(row.name || 'Study abroad program'),
     shortName: String(row.short_name || row.name || 'Program'),
     provider: String(row.provider || ''),
@@ -236,4 +237,81 @@ export async function listBoostedPrograms(limit = 12): Promise<PublicProgramList
       };
     })
     .filter((row): row is PublicProgramListing => Boolean(row));
+}
+
+/**
+ * Programs that pass the indexation quality gate, for the sitemap.
+ * Throws on database errors so the sitemap can fall back to static URLs.
+ */
+export async function loadIndexableProgramsForSitemap(): Promise<
+  { slug: string; lastModified: Date }[]
+> {
+  const admin = getSupabaseAdmin();
+
+  type ProfileRow = Record<string, unknown> & {
+    program_id: string;
+    published_at: string | null;
+    updated_at: string | null;
+  };
+  const profiles: ProfileRow[] = [];
+  for (let from = 0; from < 10000; from += 500) {
+    const { data, error } = await admin
+      .from('study_program_profiles')
+      .select(
+        'program_id, overview, highlights, photo_urls, locations, program_cost, available_terms, courses_majors, housing_options, eligibility, language, program_length, how_to_apply, credits_academics, social_facebook, social_x, social_instagram, social_youtube, social_linkedin, social_blog, social_tiktok, official_website, published_at, updated_at',
+      )
+      .not('published_at', 'is', null)
+      .gte('published_at', new Date(Date.now() - 180 * 24 * 60 * 60 * 1000).toISOString())
+      .order('program_id')
+      .range(from, from + 499);
+    if (error) throw new Error(error.message);
+    profiles.push(...((data ?? []) as ProfileRow[]));
+    if (!data || data.length < 500) break;
+  }
+  if (!profiles.length) return [];
+
+  const programsById = new Map<string, ProgramRow>();
+  const ids = profiles.map((row) => String(row.program_id));
+  for (let index = 0; index < ids.length; index += 200) {
+    const { data, error } = await admin
+      .from('study_programs')
+      .select(PROGRAM_SELECT)
+      .in('id', ids.slice(index, index + 200))
+      .eq('is_active', true);
+    if (error) throw new Error(error.message);
+    for (const row of (data ?? []) as ProgramRow[]) {
+      programsById.set(String(row.id), row);
+    }
+  }
+
+  const seenSlugs = new Set<string>();
+  const seenNameCity = new Set<string>();
+  const indexable: { slug: string; lastModified: Date }[] = [];
+  for (const profile of profiles) {
+    const row = programsById.get(String(profile.program_id));
+    if (!row || !row.slug || !String(row.name || '').trim()) continue;
+    const slug = String(row.slug).trim();
+    if (!slug || seenSlugs.has(slug)) continue;
+    const program = mapIdentity(
+      row,
+      typeof profile.official_website === 'string' ? profile.official_website : null,
+    );
+    const draft = draftFromProfile(profile, program.logoUrl);
+    const publishedAt = profile.published_at ? String(profile.published_at) : null;
+    if (!evaluateProgramIndexation({ program, draft, publishedAt }).indexable) continue;
+    const nameCity = `${program.name.trim().toLowerCase()}|${program.city.trim().toLowerCase()}`;
+    if (seenNameCity.has(nameCity)) continue;
+    seenNameCity.add(nameCity);
+    const updated = profile.updated_at ? new Date(String(profile.updated_at)) : null;
+    const published = publishedAt ? new Date(publishedAt) : null;
+    const lastModified =
+      updated && !Number.isNaN(updated.getTime())
+        ? updated
+        : published && !Number.isNaN(published.getTime())
+          ? published
+          : new Date();
+    seenSlugs.add(slug);
+    indexable.push({ slug, lastModified });
+  }
+  return indexable.sort((a, b) => a.slug.localeCompare(b.slug));
 }
