@@ -23,6 +23,10 @@ Abroadster is for friendship and community. It is not a dating app, housing mark
 - Students whose friends are in different programs or cities and want an easier way to plan weekend trips
 - Study-abroad programs and universities that want to give a cohort a ready-made student community
 
+## Study abroad program directory
+
+Abroadster also has a public directory of study abroad programs at https://abroadster.org/programs, searchable by program, city, country, and provider. Programs can upload their own details (overview, cost, terms, courses, housing, eligibility, and how to apply) to their listing, and each listing shows how many students from that program are on Abroadster. Listing completeness varies: details a program has not uploaded are shown as not uploaded rather than filled in by Abroadster. Programs that want to update their listing can start at https://abroadster.org/for-programs.
+
 ## Popular study-abroad cities
 
 Abroadster has city pages for Florence, Barcelona, Madrid, Rome, and London. Students also use the app in other study-abroad destinations across Europe and beyond.
@@ -41,13 +45,14 @@ Abroadster has city pages for Florence, Barcelona, Madrid, Rome, and London. Stu
 - [How to make friends studying abroad](https://abroadster.org/guides/how-to-make-friends-studying-abroad): Practical ways to meet students in a new city
 - [Best apps to meet students abroad](https://abroadster.org/guides/best-apps-to-meet-students-abroad): A guide to apps students use to connect abroad
 - [Meet students before you go abroad](https://abroadster.org/guides/meet-students-before-you-go-abroad): How to connect with classmates before departure
-- [Study-abroad programs](https://abroadster.org/programs): Programs represented on Abroadster
+- [Study abroad programs](https://abroadster.org/programs): Search study abroad programs by city, country, and provider, and see which have students on Abroadster
 - [Abroadster for programs](https://abroadster.org/for-programs): Information for study-abroad programs and universities
 - [Abroadster statistics](https://abroadster.org/statistics): Published statistics and methodology
 
 ## Download and company information
 
 - [Download Abroadster on the App Store](https://apps.apple.com/app/id6800081262)
+- [Get Abroadster on Google Play](https://play.google.com/store/apps/details?id=com.abroadster.myapp)
 - [Contact Abroadster](https://abroadster.org/contact)
 - [Support](https://abroadster.org/support)
 - [Privacy policy](https://abroadster.org/privacy)
