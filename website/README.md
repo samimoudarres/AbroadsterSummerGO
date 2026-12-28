@@ -4,7 +4,7 @@ Standalone Next.js site (separate from the Expo app). Vintage postcard brand, Ap
 
 ## Live URL
 
-**https://abroadster.vercel.app**
+**https://abroadster.org**
 
 Vercel dashboard: https://vercel.com/samimoudarres-5783s-projects/abroadster
 
