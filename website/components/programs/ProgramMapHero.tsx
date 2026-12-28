@@ -330,6 +330,29 @@ export function ProgramMapHero({ programs, region, country, city }: Props) {
     map.touchZoomRotate.disable();
     mapRef.current = map;
 
+    let userOpenedAttrib = false;
+    const attribRoot = () => container.querySelector('.maplibregl-ctrl-attrib');
+    const collapseAttribution = () => {
+      const attrib = attribRoot();
+      if (!(attrib instanceof HTMLElement) || userOpenedAttrib) return;
+      attrib.classList.add('maplibregl-compact');
+      attrib.classList.remove('maplibregl-compact-show');
+      attrib.removeAttribute('open');
+    };
+    const onAttribClick = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (!target.closest('.maplibregl-ctrl-attrib-button')) return;
+      window.setTimeout(() => {
+        const attrib = attribRoot();
+        userOpenedAttrib = Boolean(attrib?.classList.contains('maplibregl-compact-show'));
+      }, 0);
+    };
+    container.addEventListener('click', onAttribClick);
+    collapseAttribution();
+    window.setTimeout(collapseAttribution, 120);
+    window.setTimeout(collapseAttribution, 480);
+
     const clearMarkers = () => {
       for (const record of markersRef.current.values()) record.marker.remove();
       markersRef.current.clear();
@@ -468,6 +491,7 @@ export function ProgramMapHero({ programs, region, country, city }: Props) {
     map.on('load', () => {
       readyRef.current = true;
       map.resize();
+      collapseAttribution();
       map.addSource('student-heat', {
         type: 'geojson',
         data: heatGeoJson([]),
@@ -520,11 +544,15 @@ export function ProgramMapHero({ programs, region, country, city }: Props) {
 
     map.on('moveend', scheduleRender);
 
-    const resize = () => map.resize();
+    const resize = () => {
+      map.resize();
+      collapseAttribution();
+    };
     window.addEventListener('resize', resize);
 
     return () => {
       window.removeEventListener('resize', resize);
+      container.removeEventListener('click', onAttribClick);
       clearMarkers();
       readyRef.current = false;
       map.remove();

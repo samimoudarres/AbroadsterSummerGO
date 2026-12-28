@@ -27,8 +27,19 @@
 }
 
 .map :global(.maplibregl-ctrl-attrib) {
-  background: rgba(255, 253, 248, 0.82);
+  background: rgba(255, 253, 248, 0.92);
   font-family: var(--font-ui);
+}
+
+.map :global(.maplibregl-ctrl-attrib.maplibregl-compact) {
+  min-width: 24px;
+  min-height: 24px;
+  border-radius: 999px;
+  box-shadow: 0 6px 14px rgba(15, 63, 72, 0.14);
+}
+
+.map :global(.maplibregl-ctrl-attrib:not(.maplibregl-compact-show) .maplibregl-ctrl-attrib-inner) {
+  display: none;
 }
 
 .map :global(.maplibregl-cooperative-gesture-screen) {
@@ -40,9 +51,9 @@
   top: 0;
   left: 0;
   z-index: 2;
-  width: 72px;
-  height: 60px;
-  margin: -30px 0 0 -36px;
+  width: 86px;
+  height: 86px;
+  margin: -43px 0 0 -43px;
   pointer-events: none;
   opacity: 0;
   transition: opacity 180ms ease;
@@ -51,14 +62,14 @@
 
 .planeShadow {
   position: absolute;
-  left: 14px;
-  right: 10px;
-  bottom: 2px;
-  height: 10px;
+  left: 28px;
+  right: 18px;
+  top: 18px;
+  bottom: 18px;
   border-radius: 999px;
-  background: rgba(15, 63, 72, 0.18);
-  filter: blur(5px);
-  transform: translateY(10px) scaleX(0.92);
+  background: rgba(15, 63, 72, 0.16);
+  filter: blur(7px);
+  transform: translate(4px, 8px) scaleX(0.86);
 }
 
 .planeBody {
@@ -66,14 +77,16 @@
   width: 100%;
   height: 100%;
   transform-style: preserve-3d;
-  perspective: 280px;
-  filter: drop-shadow(0 8px 10px rgba(15, 63, 72, 0.2));
+  filter: drop-shadow(0 10px 12px rgba(15, 63, 72, 0.22));
 }
 
-.planeSvg {
+.planeArt {
   width: 100%;
   height: 100%;
   display: block;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
 }
 
 .pin,
@@ -178,6 +191,23 @@
   object-fit: contain;
   display: block;
   background: #fffdf8;
+}
+
+@media (max-width: 899px) {
+  .map,
+  .map:global(.maplibregl-map) {
+    position: relative;
+    inset: auto;
+    order: 2;
+    width: 100%;
+    height: min(48vh, 320px);
+    min-height: 250px;
+  }
+
+  .map :global(.maplibregl-ctrl-bottom-right) {
+    right: 0.55rem;
+    bottom: 0.55rem;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

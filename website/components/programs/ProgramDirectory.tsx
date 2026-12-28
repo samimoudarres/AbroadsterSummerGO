@@ -57,9 +57,12 @@ export function ProgramDirectory() {
   const [city, setCity] = useState<string | null>(null);
   const [visible, setVisible] = useState(PAGE_SIZE);
   const [showScrollCue, setShowScrollCue] = useState(false);
+  const [cityReveal, setCityReveal] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const stageRef = useRef<HTMLElement>(null);
   const resultsRef = useRef<HTMLElement>(null);
+  const searchArmedRef = useRef(false);
+  const prevCountryRef = useRef<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -119,6 +122,30 @@ export function ProgramDirectory() {
   }, [query, region, country, city]);
 
   useEffect(() => {
+    const previous = prevCountryRef.current;
+    prevCountryRef.current = country;
+    if (!country || country === previous) {
+      if (!country) setCityReveal(false);
+      return;
+    }
+
+    setCityReveal(true);
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const fade = window.setTimeout(() => setCityReveal(false), 1100);
+    const nudge = window.setTimeout(() => {
+      window.scrollBy({
+        top: window.innerWidth < 900 ? 84 : 118,
+        behavior: reduce ? 'auto' : 'smooth',
+      });
+    }, reduce ? 0 : 80);
+
+    return () => {
+      window.clearTimeout(fade);
+      window.clearTimeout(nudge);
+    };
+  }, [country]);
+
+  useEffect(() => {
     if (!city) {
       setShowScrollCue(false);
       return;
@@ -142,12 +169,24 @@ export function ProgramDirectory() {
     resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
+  function scrollSearchToTop() {
+    const input = searchRef.current;
+    if (!input) return;
+    const header = document.querySelector('header');
+    const headerHeight = header instanceof HTMLElement ? header.getBoundingClientRect().height : 72;
+    const target = Math.max(0, window.scrollY + input.getBoundingClientRect().top - headerHeight - 12);
+    if (Math.abs(window.scrollY - target) < 28) return;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    window.scrollTo({ top: target, behavior: reduce ? 'auto' : 'smooth' });
+  }
+
   function clearSearch() {
     if (!query) return;
     setClearing(true);
     window.setTimeout(() => {
       setQuery('');
       setClearing(false);
+      searchArmedRef.current = false;
       searchRef.current?.focus();
     }, 180);
   }
@@ -157,6 +196,7 @@ export function ProgramDirectory() {
     setRegion(null);
     setCountry(null);
     setCity(null);
+    searchArmedRef.current = false;
   }
 
   const shown = filtered.slice(0, visible);
@@ -187,7 +227,17 @@ export function ProgramDirectory() {
             ref={searchRef}
             className={`${styles.search} ${clearing ? styles.searchClearing : ''}`}
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              const next = event.target.value;
+              setQuery(next);
+              if (next.trim() && !searchArmedRef.current) {
+                searchArmedRef.current = true;
+                window.requestAnimationFrame(() => {
+                  window.setTimeout(scrollSearchToTop, 40);
+                });
+              }
+              if (!next.trim()) searchArmedRef.current = false;
+            }}
             placeholder="Search program, city, country, or provider"
             aria-label="Search study abroad programs"
           />
@@ -235,7 +285,10 @@ export function ProgramDirectory() {
       ) : null}
 
       {cityOptions.length ? (
-        <section className={styles.chips} aria-label="Cities">
+        <section
+          className={`${styles.chips} ${styles.cityChips} ${cityReveal ? styles.cityChipsReveal : ''}`}
+          aria-label="Cities"
+        >
           {cityOptions.map((item) => (
             <button
               key={item}
