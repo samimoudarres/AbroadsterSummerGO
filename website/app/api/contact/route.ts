@@ -91,7 +91,7 @@ async function notifyOwner(opts: {
 
   // FormSubmit (activated owner inbox) — include Origin so cloud hosts are accepted
   const siteUrl =
-    process.env.NEXT_PUBLIC_SITE_URL?.trim() || 'https://abroadster.vercel.app';
+    process.env.NEXT_PUBLIC_SITE_URL?.trim() || 'https://abroadster.org';
   try {
     const res = await fetch(
       `https://formsubmit.co/ajax/${encodeURIComponent(to)}`,
