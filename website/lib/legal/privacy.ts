@@ -85,7 +85,7 @@ We do not share your phone number or email with other users as a public director
 
 After you delete your account, we work to remove or de-identify personal account data from active systems within a reasonable period, typically within 30 days of a verified request, except where we must retain limited information for security, fraud prevention, dispute resolution, legal compliance, or backup integrity (for example logs needed to investigate abuse). Backup copies are purged on a rolling schedule.
 
-You may delete your account at any time in the app: Profile → menu → Settings → Delete account. You may also request deletion by emailing Sami@abroadster.org or by using our public account-deletion instructions at https://abroadster.vercel.app/delete-account.`,
+You may delete your account at any time in the app: Profile → menu → Settings → Delete account. You may also request deletion by emailing Sami@abroadster.org or by using our public account-deletion instructions at https://abroadster.org/delete-account.`,
   },
   {
     heading: '7. Safety, reporting, and blocking',
@@ -148,7 +148,7 @@ To exercise a privacy rights request, email Sami@abroadster.org with enough deta
     body: `Privacy questions, security reports, or rights requests:
 Email: Sami@abroadster.org
 
-Account deletion instructions (web): https://abroadster.vercel.app/delete-account, or Profile → Settings → Delete account in the app.
+Account deletion instructions (web): https://abroadster.org/delete-account, or Profile → Settings → Delete account in the app.
 
 For App Store / Google Play reviewers: this Privacy Policy is available in-app during account creation and at the Privacy Policy URL listed on the store listing.`,
   },

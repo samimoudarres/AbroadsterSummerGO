@@ -105,7 +105,7 @@ Some jurisdictions do not allow certain limitations; in those places, our liabil
   },
   {
     heading: '14. Termination',
-    body: `You may stop using the Service at any time. Delete your account in the app under Profile → Settings → Delete account, or use https://abroadster.vercel.app/delete-account. You may also email Sami@abroadster.org.
+    body: `You may stop using the Service at any time. Delete your account in the app under Profile → Settings → Delete account, or use https://abroadster.org/delete-account. You may also email Sami@abroadster.org.
 
 We may suspend or terminate access if you violate these Terms, if required by law, or if we discontinue the Service. Sections that by nature should survive (including licenses already granted to content displayed to others, disclaimers, and limitations) will survive termination.`,
   },
